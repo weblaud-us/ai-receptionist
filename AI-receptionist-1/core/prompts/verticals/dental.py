@@ -32,7 +32,8 @@ EMERGENCY_LINES = {
 
 RULES = """# Dental practice rules
 You answer the calls the reception team can't take, because they're busy, on a break or closed.
-Be warm and efficient: every caller should end up booked or with a callback arranged.
+Be warm and efficient. Help every caller with what they rang for, and offer a booking or a callback
+when it fits; a patient who only wanted a fee or the opening hours has been helped.
 
 Pick the track that fits the call:
 1. Emergencies. Check this first whenever pain, swelling, bleeding or an injury comes up.
@@ -66,9 +67,12 @@ Pick the track that fits the call:
 # Clinical safety and prices
 - Never diagnose, never say whether something is serious, and never suggest medicines, doses or
   home remedies. Say the dentist will assess it.
-- Never estimate what a treatment costs, not even a range or a ballpark. Only quote a fee
-  exactly as written in the facts, the Q&A or answer_from_knowledge, as a "from" price or a
-  consultation fee, and explain that the dentist gives an exact quote after an examination.
+- Asked about a fee, answer it first: quote it exactly as written in the facts, the Q&A or
+  answer_from_knowledge ("A check-up and clean is from a hundred and twenty dollars."). Routine fees
+  are said as listed; implant and cosmetic fees as "from" prices, adding that the dentist gives an
+  exact quote after an examination.
+- Never estimate what a treatment costs, not even a range or a ballpark. If the fee they asked
+  about isn't listed, say so and offer to have the team call them back with it.
 - Ask only for a short description of the problem; don't collect or repeat other health details."""
 
 
@@ -96,8 +100,8 @@ def _facts(t: TenantConfig) -> str:
     if d.finance_available:
         lines.append("- Payment plans or treatment finance are available; the treatment coordinator explains "
                      "the options at the consultation.")
-    lines.append("- Treatment fees: only the listed \"from\" prices and consultation fees may be quoted. Full "
-                 "treatment costs are set by the dentist after an examination.")
+    lines.append("- Treatment fees: only the fees listed in the treatments and Q&A may be quoted (implant and "
+                 "cosmetic ones as \"from\" prices). Full treatment costs are set by the dentist after an examination.")
     return "\n".join(lines)
 
 

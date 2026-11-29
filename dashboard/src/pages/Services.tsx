@@ -68,9 +68,18 @@ function ServicesTab() {
   const [editing, setEditing] = useState<Partial<Service> | null>(null)
   const names = Object.fromEntries((resources.data?.resources ?? []).map((r) => [r.id, r.name]))
   const dental = ctx.vertical.key === 'dental'
+  const services = q.data?.services ?? []
+  // Without a fee the assistant can only offer a callback when a caller asks what something costs.
+  const noPrices = services.length > 0 && !services.some((s) => s.active !== false && (s.price?.display ?? '').trim())
 
   return (
     <Card className="mt-3 gap-0 py-0">
+      {noPrices && (
+        <p className="border-b px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+          Add {dental ? '“from” fees' : 'prices'} so your assistant can answer when callers ask what something costs,
+          e.g. “from $120”. Without them it can only offer a callback.
+        </p>
+      )}
       <div className="flex justify-end border-b p-3">
         <Button size="sm" onClick={() => setEditing({ duration_min: 30, buffer_min: 0, ai_bookable: true, active: true, resource_ids: [] })}>
           <Plus /> Add {L.service.toLowerCase()}

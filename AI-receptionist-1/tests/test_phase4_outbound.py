@@ -679,18 +679,28 @@ def _offers():
         yield of.runtime(body, offer_id, 1)
 
 
-def test_every_opener_discloses_ai_company_and_opt_out():
+def test_every_opener_names_the_company_and_opt_out_and_says_ai_only_where_the_law_requires():
+    # Owner's decision (2026-11-29): an opener that says "I'm an AI" puts people off. The agent says so
+    # whenever asked, and up front where a law requires it (core/compliance/ai_disclosure.py).
     lead = {"business_name": "Joe's Plumbing"}
     for offer in _offers():
         for variant in offer["variants"]:
             for mode in ("ai_cold_b2b_us", "ai_consented"):
                 text = persona.opener(offer, variant, lead, mode)
                 assert persona.check_opener(text, company=offer["company_name"]) == [], text
-                assert text.startswith(f"Hi, this is {offer['persona_name']}, an AI assistant")
-                assert "recorded" not in text                       # sales calls aren't recorded either
+                assert text.startswith((f"Hi, this is {offer['persona_name']} from", f"Hi, it's {offer['persona_name']} from"))
+                assert "AI assistant" not in text and "recorded" not in text   # sales calls aren't recorded either
                 assert "Joe's Plumbing" in text
+                for place in ({"country": "DE"}, {"country": "AE"}, {"country": "US", "region_code": "CO"}):
+                    upfront = persona.opener(offer, variant, {**lead, **place}, mode)
+                    assert "I'm an AI assistant." in upfront.split("?")[0], upfront   # in its first sentence or two
+                    assert persona.check_opener(upfront, company=offer["company_name"], require_ai=True,
+                                                max_chars=of.MAX_DISCLOSED_OPENER_CHARS) == [], upfront
+                assert "AI assistant" not in persona.opener(offer, variant, {**lead, "country": "AU"}, mode)
         assert of.validate_offer(of.OfferSettings.model_validate(offer))[0] == []
         assert "{" not in persona.voicemail_message(offer) and offer["company_name"] in persona.consent_text(offer)
+        assert "AI assistant" not in persona.voicemail_message(offer, {"country": "US"})
+        assert "I'm an AI assistant." in persona.voicemail_message(offer, {"country": "FR"})
     assert persona.check_opener("Hi, got a minute?") != []
 
 
@@ -703,9 +713,25 @@ def test_every_opener_discloses_ai_company_and_opt_out():
     ("Hi, we're an AI agency called WebLaud.", False),
     ("Hi, this is Sam from WebLaud about AI.", False),
 ])
-def test_an_opener_must_say_the_caller_is_an_ai_not_just_mention_ai(text, discloses):
-    problems = persona.check_opener(text + " If you'd rather not hear from us, just say so.", company="WebLaud")
+def test_where_an_opener_must_say_its_an_ai_mentioning_ai_is_not_enough(text, discloses):
+    problems = persona.check_opener(text + " If you'd rather not hear from us, just say so.", company="WebLaud",
+                                    require_ai=True)
     assert (not any("AI" in p for p in problems)) is discloses, problems
+
+
+@pytest.mark.parametrize("text", [
+    "Hi, this is Sam, a real person from WebLaud.",
+    "Hi, I'm not a robot, it's Sam from WebLaud.",
+    "Hi, it's Sam from WebLaud, and I'm human.",
+])
+def test_an_opener_never_claims_to_be_a_person(text):
+    problems = persona.check_opener(text + " If you'd rather not hear from us, just say so.", company="WebLaud")
+    assert any("claims to be a person" in p for p in problems)
+
+
+def test_an_opener_needs_no_ai_line_where_the_law_doesnt_ask_for_one():
+    assert persona.check_opener("Hi, this is Sam from WebLaud. If you'd rather not hear from us, just say so.",
+                                company="WebLaud") == []
 
 
 def test_offer_validation_rejects_unsafe_placeholders_and_bad_openers():
@@ -716,10 +742,13 @@ def test_offer_validation_rejects_unsafe_placeholders_and_bad_openers():
     def problems(**change):
         return of.validate_offer(of.OfferSettings.model_validate({**body, **change}))[0]
     variant = body["variants"][0]
-    for opener in ("Hi, this is {persona} from {company}. Got a minute? " + "Say so and I'll take you off our list.",  # no AI
-                   "Hi, this is {persona}, an AI assistant. Is the owner there? Say so and I'll take you off our list.",  # no company
-                   "Hi, this is {persona}, an AI assistant calling from {company}. Is the owner there?"):              # no opt-out
+    for opener in ("Hi, this is {persona} from {company}, a real person. Say so and I'll take you off our list.",  # a person?
+                   "Hi, this is {persona}. Is the owner there? Say so and I'll take you off our list.",          # no company
+                   "Hi, this is {persona} calling from {company}. Is the owner there?"):                        # no opt-out
         assert problems(variants=[{**variant, "cold_opener": opener}])
+    # No AI line: fine (said when asked; added up front where the law requires).
+    assert problems(variants=[{**variant, "cold_opener": "Hi, this is {persona} from {company}. Got a minute? "
+                                                         "Say so and I'll take you off our list."}]) == []
     for trick in ("{business.__class__}", "{lead[phone]}", "{secret}", "{business"):
         assert problems(variants=[{**variant, "pitch": f"We help {trick} grow."}])
         assert problems(info_email={"subject": "Hi", "body": f"Hello {trick}, thanks for your time."})
@@ -763,10 +792,53 @@ def test_prompt_has_today_in_the_leads_timezone():
 def test_prompt_price_policy_never_vs_range():
     weblaud = of.runtime(seeds()[WEBLAUD_ID], WEBLAUD_ID, 1)
     ranged = persona.build_prompt(weblaud, weblaud["variants"][0], lead_doc(), campaign_doc(), now=NOW)
-    assert "you may say exactly this" in ranged and "eighteen and a half thousand" in ranged
+    assert "answer straight away with exactly this" in ranged and "eighteen and a half thousand" in ranged
     laudline = persona.legacy_offer()
     never = persona.build_prompt(laudline, laudline["variants"][0], lead_doc(), campaign_doc(), now=NOW)
-    assert "Never quote a price" in never and "you may say exactly" not in never
+    assert "Never quote a price" in never and "exactly this" not in never
+    # No figures: an honest answer, never a dodge or a push to the meeting.
+    assert "don't dodge it" in never and "don't use it to push" in never and "Offer once" in never
+
+
+def test_us_ai_calls_end_with_our_callback_number_and_others_dont(monkeypatch):
+    from types import SimpleNamespace
+
+    callback_line = persona.callback_line
+
+    def state(**kw):
+        return SimpleNamespace(**{"mode": "ai_cold_b2b_us", "human_in_control": False, "attempt_id": "att_1",
+                                  "dialed_number": "+15125550100", **kw})
+    monkeypatch.setattr(settings, "SALES_DEMO_LINE", "")
+    line = callback_line(state(), {"country": "US"})
+    assert line.startswith("And if you ever need us, our number is five one two, five five five, oh one oh oh")
+    monkeypatch.setattr(settings, "SALES_DEMO_LINE", "+1 (737) 555-0142")             # the public line wins
+    assert "seven three seven, five five five, oh one four two" in callback_line(state(), {"country": "US"})
+    assert callback_line(state(), {"country": "AU"}) == ""                          # US rule only
+    assert callback_line(state(mode="human_assisted"), {"country": "US"}) == ""      # a person is talking
+    assert callback_line(state(human_in_control=True), {"country": "US"}) == ""
+    assert callback_line(state(attempt_id="test"), {"country": "US"}) == ""          # browser test calls
+    laudline = persona.legacy_offer()
+    prompt = persona.build_prompt(laudline, laudline["variants"][0], lead_doc(), campaign_doc(), now=NOW)
+    assert "the system tells them our callback number" in prompt
+
+
+def test_the_sales_agent_says_its_an_ai_when_asked_and_only_up_front_where_required():
+    laudline = persona.legacy_offer()
+    prompt = persona.build_prompt(laudline, laudline["variants"][0], lead_doc(), campaign_doc(), now=NOW)
+    assert "You don't need to bring that up" in prompt and "Never deny it" in prompt
+    assert "this is the kind of AI that would answer your phones" in prompt          # LaudLine: the call is the demo
+    assert "Never sound like a chatbot" in prompt
+    eu = persona.build_prompt(laudline, laudline["variants"][0], lead_doc(country="FR"), campaign_doc(), now=NOW)
+    assert "Your opening line already said so" in eu
+    weblaud = of.runtime(seeds()[WEBLAUD_ID], WEBLAUD_ID, 1)
+    other = persona.build_prompt(weblaud, weblaud["variants"][0], lead_doc(), campaign_doc(), now=NOW)
+    assert persona.sells_ai(weblaud)                       # "AI-first software studio": an AI product too
+    websites = of.runtime({**seeds()[WEBLAUD_ID], "what_we_sell": "Websites for local businesses", "brand": "weblaud"},
+                          WEBLAUD_ID, 1)
+    assert not persona.sells_ai(websites)
+    plain = persona.build_prompt(websites, websites["variants"][0], lead_doc(), campaign_doc(), now=NOW)
+    assert "I help the team reach businesses like yours" in plain and "answer your phones" not in plain
+    assert "kind of AI" in other
 
 
 def test_prompt_fences_research_and_notes():

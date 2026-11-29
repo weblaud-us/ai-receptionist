@@ -16,10 +16,11 @@ from agent.telemetry import STAGE_KEYS, percentile
 from core.log import configure_logging
 from database.mongodb import connect_db, disconnect_db, get_db
 
-TARGETS = {  # metric → (target seconds, label)
-    "plain_p50": (1.0, "Response p50, no tool"),
-    "plain_p95": (1.8, "Response p95, no tool"),
-    "tool_p50": (1.6, "Response p50, tool turns"),
+TARGETS = {  # metric → (target seconds, label). Launch targets (plan 2026-11-29 §8): a reply that comes
+    # this fast sounds like a person thinking, not a machine waiting. Measure in the region the practice is in.
+    "plain_p50": (0.8, "Response p50, no tool"),
+    "plain_p95": (1.4, "Response p95, no tool"),
+    "tool_p50": (1.3, "Response p50, tool turns"),
     "greeting_p50": (0.7, "Greeting starts after connect"),
 }
 

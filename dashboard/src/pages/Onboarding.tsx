@@ -352,7 +352,7 @@ function VoiceStep({ onSave }: { onSave: (changes: Record<string, unknown>) => v
         <Field label="Voice" className="sm:col-span-2" hint="Press play to hear each voice before you pick.">
           <VoicePicker provider={ctx.tenant.agent.voice_provider} value={voiceId} onChange={setVoiceId} />
         </Field>
-        <Field label="Greeting (optional)" className="sm:col-span-2" hint="Must say it's a virtual assistant. Leave empty for the standard one.">
+        <Field label="Greeting (optional)" className="sm:col-span-2" hint="Leave empty for the standard one. Your assistant says it's an AI whenever a caller asks.">
           <Textarea rows={2} value={greeting} placeholder={ctx.greeting} onChange={(e) => setGreeting(e.target.value)} />
         </Field>
       </div>

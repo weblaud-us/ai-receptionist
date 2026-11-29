@@ -17,7 +17,7 @@ import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import Any, AsyncIterator, Optional
+from typing import Any, AsyncIterator, Callable, Optional
 
 from livekit import rtc
 
@@ -115,8 +115,12 @@ async def frames(entry: tuple[bytes, int, int]) -> AsyncIterator[rtc.AudioFrame]
             yield rtc.AudioFrame(chunk[: n * channels * 2], sample_rate, channels, n)
 
 
-async def render(key: str, text: str, tts: Any) -> None:
-    """Synthesise `text` and cache it. Safe to fire and forget; one render per key at a time."""
+async def render(key: str, text: str, tts: Any, *,
+                 post: Optional[Callable[[bytes, int, int], tuple[bytes, int, int]]] = None,
+                 label: str = "Greeting") -> None:
+    """Synthesise `text` and cache it. Safe to fire and forget; one render per key at a time.
+    `post` reshapes the PCM before it is stored, returning (pcm, sample_rate, channels): agent/humanize.py
+    trims its short clips and converts them to the background track's rate."""
     if key in _rendering or load(key) is not None:
         return
     _rendering.add(key)
@@ -130,12 +134,15 @@ async def render(key: str, text: str, tts: Any) -> None:
                 parts.append(bytes(frame.data))  # int16 PCM, raw bytes
         if parts and sample_rate:
             pcm = b"".join(parts)
-            _store(key, pcm, sample_rate, channels)
-            await _store_shared(key, pcm, sample_rate, channels)
-            logger.info("Greeting cached (%s)", key)
+            if post is not None:
+                pcm, sample_rate, channels = post(pcm, sample_rate, channels)
+            if pcm:
+                _store(key, pcm, sample_rate, channels)
+                await _store_shared(key, pcm, sample_rate, channels)
+                logger.info("%s cached (%s)", label, key)
     except asyncio.CancelledError:
         raise
     except Exception:
-        logger.warning("Greeting render failed; it will be streamed live", exc_info=True)
+        logger.warning("%s render failed; it will be streamed live", label, exc_info=True)
     finally:
         _rendering.discard(key)

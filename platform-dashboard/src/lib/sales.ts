@@ -234,7 +234,8 @@ export interface Objection { objection: string; response: string }
 export interface ScriptVariant {
   id: string
   label: string
-  /** Spoken word for word by the AI: must say it's an AI, name the company and offer an opt-out. */
+  /** Spoken word for word by the AI: must name the company and offer an opt-out, and never claims to be a
+   *  person. "I'm an AI assistant." is added by the server where the law requires it up front. */
   cold_opener: string
   first_question: string
   pitch: string

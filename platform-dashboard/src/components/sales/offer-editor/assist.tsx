@@ -125,7 +125,7 @@ export function AiAssist({ actions, form, market, ai, onApply, className }: {
                   </span>
                 </button>
               ))}
-              <p className="text-xs text-muted-foreground">Each one already says it’s an AI, names you and offers the opt-out. Pick one, then edit it if you like.</p>
+              <p className="text-xs text-muted-foreground">Each one already names you and offers the opt-out. The AI says it’s an AI whenever someone asks. Pick one, then edit it if you like.</p>
             </div>
           ) : choices.length === 0 ? (
             <p className="text-sm text-muted-foreground">The AI didn’t suggest anything different this time. Try again, or tell it what to focus on.</p>

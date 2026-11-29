@@ -21,7 +21,9 @@ export const BLANK_OFFER: OfferSettings = {
   follow_ups: [], deal_value_default: null, deal_currency: 'USD',
   variants: [{
     id: 'main', label: 'Main script',
-    cold_opener: `Hi, this is {persona}, an AI assistant calling from {company}. Am I speaking with the owner or manager of {business}? ${OPT_OUT}`,
+    // Sounds like a person calling: the AI says it's an AI whenever asked, and the system adds it up front
+    // where the law requires it (EU/EEA, UAE, Colorado).
+    cold_opener: `Hi, this is {persona} from {company}. Have I got the owner or manager of {business}? ${OPT_OUT}`,
     first_question: '', pitch: '', human_opener: '',
   }],
 }

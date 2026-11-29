@@ -88,6 +88,47 @@ export const useCarrierRate = (number: string) =>
     enabled: number.length >= 4, retry: false, staleTime: 5 * 60_000,
   })
 
+/* ───────────── voice quality (GET /platform/voice-quality) ───────────── */
+
+/** How calls sounded, from what each call stored (core/services/voice_quality.py). Rates are 0–1. */
+export interface VoiceQualityStats {
+  calls: number
+  response_p50_s: number | null
+  response_p95_s: number | null
+  fallback_calls: number
+  fallback_rate: number | null
+  stall_calls: number
+  stall_rate: number | null
+  audio_stalls: number
+  audio_stalls_starved: number
+  honesty_guard_hits: number
+  clinical_guard_hits: number
+  asked_if_ai_calls: number
+  asked_if_ai_rate: number | null
+  early_hang_ups: number
+  early_hang_up_rate: number | null
+  transferred: number
+  messages: number
+  pause_sounds: number
+  backchannels: number
+}
+
+export interface VoiceQualityReport {
+  days: number
+  since: string
+  capped: boolean
+  region: string
+  targets: { response_p50_s: number; response_p95_s: number; fallback_rate: number; stall_rate: number }
+  overall: VoiceQualityStats
+  practices: (VoiceQualityStats & { tenant_id: string; name: string })[]
+}
+
+export const useVoiceQuality = (days: number) =>
+  useQuery({
+    queryKey: ['p-voice-quality', days],
+    queryFn: () => api<VoiceQualityReport>('/platform/voice-quality', { params: { days }, ...NO_TENANT }),
+  })
+
 /* ───────────── one business (details page) ───────────── */
 
 export type Role = 'owner' | 'admin' | 'staff'

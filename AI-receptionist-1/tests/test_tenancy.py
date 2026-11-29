@@ -35,13 +35,15 @@ def test_ids_are_prefixed_sortable_and_unique():
     assert a.startswith("ten_") and len(a) == 30 and a != b
 
 
-def test_greeting_discloses_ai_and_transcription_where_required():
+def test_greeting_sounds_like_a_person_and_tells_about_transcription_where_required():
+    # Owner's decision (2026-11-29): no "I'm an AI" up front; the agent says so whenever asked.
     t = TenantConfig.from_doc(_doc())
-    assert t.greeting_text() == "Thanks for calling Bella Dental, this is Aria, Bella Dental's virtual assistant. How can I help?"
+    assert t.greeting_text() == "Thanks for calling Bella Dental, this is Aria. How can I help?"
     assert "record" not in t.greeting_text()                    # nothing is recorded, anywhere
     for country in ("AU", "GB"):                                # two-party consent / UK GDPR: always told
         t.country = country
-        assert "This call is transcribed for the team." in t.greeting_text()
+        assert t.greeting_text() == ("Thanks for calling Bella Dental, this is Aria. This call is transcribed for the "
+                                     "team. How can I help?")
     t.country = "US"
     t.agent.call_notice = "Calls are transcribed for quality."  # elsewhere: only the owner's own notice
     assert "Calls are transcribed for quality." in t.greeting_text()
@@ -49,9 +51,11 @@ def test_greeting_discloses_ai_and_transcription_where_required():
     assert t.greeting_text().count("?") == 1 and "transcribed" in t.greeting_text()
 
 
-def test_custom_greeting_without_ai_disclosure_gets_one():
-    """⚖ An owner can't remove the AI disclosure by writing their own greeting."""
+def test_where_the_law_requires_it_the_greeting_says_its_an_ai():
+    """⚖ EU AI Act Art. 50 (and the UAE): an owner can't remove the disclosure by writing their own greeting."""
     t = TenantConfig.from_doc(_doc())
+    t.country = "DE"
+    assert t.greeting_text() == "Thanks for calling Bella Dental, this is Aria, Bella Dental's virtual assistant. How can I help?"
     t.agent.greeting = "Thanks for calling Bella Dental. How can I help you today?"
     assert t.greeting_text() == ("Thanks for calling Bella Dental. This is Aria, Bella Dental's virtual assistant. "
                                  "How can I help you today?")
@@ -67,6 +71,12 @@ def test_custom_greeting_without_ai_disclosure_gets_one():
     # "said" contains "ai" but isn't a disclosure
     t.agent.greeting = "As we said, thanks for calling. How can I help?"
     assert "virtual assistant" in t.greeting_text()
+    t.country = "AE"
+    assert "virtual assistant" in t.greeting_text()
+    # Everywhere else an owner's greeting is kept as they wrote it.
+    t.country = "US"
+    t.agent.greeting = "Thanks for calling Bella Dental. How can I help you today?"
+    assert t.greeting_text() == "Thanks for calling Bella Dental. How can I help you today?"
 
 
 def test_is_open_handles_overnight_and_closed_days():

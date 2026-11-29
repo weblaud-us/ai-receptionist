@@ -25,7 +25,7 @@ from agent import greeting
 from agent import transfer as warm
 from agent.prompt import build_voice_prompt
 from agent.session_factory import spoken_voice
-from agent.speech import clean_stream
+from agent.speech import HesitationLimiter, clean_stream, honesty_counter, pronouncer
 from agent.state import CallState
 from agent.tools import shared_tools
 from config import settings
@@ -110,6 +110,8 @@ class ReceptionistAgent(Agent):
         self.state = state
         self.history_task: Optional[asyncio.Future[Any]] = None   # caller lookup, started by the worker
         self._waited_for_history = False
+        self._say_as = pronouncer(state.profile.tenant.agent.pronunciations)   # "say it like this"
+        self._hesitations = HesitationLimiter()                                # an "um" now and then, not every reply
 
     # ── Greeting ────────────────────────────────────────────────────────
 
@@ -122,13 +124,14 @@ class ReceptionistAgent(Agent):
             else:                                                   # text-only sessions (evals)
                 self.session.say(text, add_to_chat_ctx=True)
             return
-        key = greeting.cache_key(text, tts, spoken_voice(self.state.profile))
+        spoken = self._say_as(text)               # the practice's pronunciations, also in the cached audio
+        key = greeting.cache_key(spoken, tts, spoken_voice(self.state.profile))
         cached = greeting.load(key) or await greeting.load_shared(key)
         if cached is not None:
             self.session.say(text, audio=greeting.frames(cached), allow_interruptions=True)
         else:
             self.session.say(text, allow_interruptions=True)
-            run_in_background(greeting.render(key, text, tts))  # cached for the next call
+            run_in_background(greeting.render(key, spoken, tts))  # cached for the next call
 
     async def refresh_instructions(self) -> None:
         """Rebuild the prompt once caller history has loaded (only the tail changes)."""
@@ -156,7 +159,10 @@ class ReceptionistAgent(Agent):
     # ── Speech clean-up ─────────────────────────────────────────────────
 
     def tts_node(self, text: AsyncIterable[str], model_settings: ModelSettings) -> Any:
-        return Agent.default.tts_node(self, clean_stream(text, on_guard=self._guard_hit), model_settings)
+        return Agent.default.tts_node(
+            self, clean_stream(text, on_guard=self._guard_hit, on_honesty=honesty_counter(self.state), say_as=self._say_as,
+                               hesitations=self._hesitations),
+            model_settings)
 
     def _guard_hit(self, matched: str) -> None:
         self.state.clinical_guard_hits += 1

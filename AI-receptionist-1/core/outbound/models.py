@@ -87,6 +87,10 @@ OUTCOME_LABELS: Dict[str, str] = {
 # fresh review; renaming a campaign or changing its daily cap does not.
 MATERIAL_FIELDS: tuple[str, ...] = ("mode", "offer_id", "offer_version", "variant_ids", "persona_ids",
                                     "from_numbers", "voicemail_policy")
+# Campaigns from before offers existed say the built-in scripts in core/outbound/persona.py, which have no
+# version of their own. Bump this when those words change, so their campaigns ask for a fresh sign-off.
+#   2 (2026-11-29): the openers no longer say "an AI assistant" (it's said when asked; up front where required).
+LEGACY_SCRIPT_REVISION = 2
 
 
 def material_snapshot(campaign: Mapping[str, Any]) -> Dict[str, Any]:
@@ -100,6 +104,8 @@ def material_snapshot(campaign: Mapping[str, Any]) -> Dict[str, Any]:
             snap[key] = list(value or [])
         else:
             snap[key] = None if value in (None, "") else value
+    if not snap["offer_id"]:                 # the built-in scripts: their wording is versioned here
+        snap["legacy_script"] = LEGACY_SCRIPT_REVISION
     return snap
 
 

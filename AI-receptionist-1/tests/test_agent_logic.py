@@ -38,9 +38,11 @@ NIGHT = datetime(2026, 11, 14, 16, 0, tzinfo=timezone.utc)
 
 # ── Profile ──────────────────────────────────────────────
 
-def test_greeting_discloses_ai_and_is_short():
+def test_greeting_sounds_like_a_person_and_is_short():
+    # Owner's decision (2026-11-29): the AI is said whenever asked, not in the greeting (except where a
+    # law requires it up front: core/compliance/ai_disclosure.py).
     text = _profile().greeting_text
-    assert "virtual assistant" in text and "Grand Azure Hotel" in text
+    assert "Grand Azure Hotel" in text and "Aria" in text and "virtual assistant" not in text
     assert len(text.split()) <= 20          # ≤ ~4 s spoken
     assert "recorded" not in text
 
@@ -80,9 +82,10 @@ def test_static_prefix_is_identical_across_calls():
 
 
 def test_prompt_is_honest_and_short():
-    assert "You are an AI assistant" in STATIC_RULES
+    assert "You are an AI assistant" in STATIC_RULES and "Never say or suggest you're a person" in STATIC_RULES
     assert "sir" not in STATIC_RULES.lower().split()
-    assert len(STATIC_RULES) <= 3600
+    # The human-sounding rules made it longer; it's byte-identical on every call, so the provider caches it.
+    assert len(STATIC_RULES) <= 5600
 
 
 def test_dynamic_tail():

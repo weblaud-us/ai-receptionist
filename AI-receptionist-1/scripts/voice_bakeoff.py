@@ -5,6 +5,11 @@ platform's AU and UK defaults (CARTESIA_VOICE_ID_AU / _GB; ELEVENLABS_VOICE_ID_A
     uv run python -m scripts.voice_bakeoff                       # AU and UK, voices picked from Cartesia's library
     uv run python -m scripts.voice_bakeoff --country AU --cartesia-voices ID1,ID2,ID3
     uv run python -m scripts.voice_bakeoff --per-country 6       # hear more of the library
+    uv run python -m scripts.voice_bakeoff --fillers --no-aura   # the "hmm" / "mm-hmm" clips (agent/humanize.py)
+
+--fillers renders the short sounds the agent makes instead of the old keyboard loop, trimmed exactly as a
+call plays them. Listen to each one in each voice; a clip that sounds wrong (a "hum" instead of "hmm") is
+dropped by removing its text from agent/humanize.py.
 
 For every candidate × line it writes, under scratch/bakeoff/<time>/:
     <candidate>/<line>.wav        the voice as rendered (24 kHz)
@@ -51,8 +56,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # Lines a dental receptionist says every day, per country (fictional practices; ACMA / Ofcom test numbers).
 LINES: Dict[str, List[Tuple[str, str]]] = {
     "AU": [
-        ("greeting", "Hi, you've reached Harbourline Dental. I'm the practice's AI assistant, and this call is "
-                     "transcribed for the clinic. How can I help today?"),
+        ("greeting", "Thanks for calling Harbourline Dental, this is Ava. Just so you know, this call is "
+                     "transcribed for the practice. How can I help?"),
         ("slots", "Sure. I've got Tuesday the 14th at 9:30am, Wednesday at 11:15am, or Thursday at 3pm. "
                   "Which suits you best?"),
         ("empathy", "Oh, I'm sorry, that sounds really uncomfortable. Let's get you in as soon as we can."),
@@ -66,7 +71,7 @@ LINES: Dict[str, List[Tuple[str, str]]] = {
         ("goodbye", "No worries at all. Thanks for calling Harbourline Dental, have a great day!"),
     ],
     "GB": [
-        ("greeting", "Hello, you've reached Wimpole Dental. I'm the practice's AI assistant, and this call is "
+        ("greeting", "Thanks for calling Wimpole Dental Rooms, this is Ava. Just so you know, this call is "
                      "transcribed for the practice. How can I help?"),
         ("slots", "Of course. I've got Tuesday the 14th at 9:30am, Wednesday at 11:15am, or Thursday at 3pm. "
                   "Which would suit you?"),
@@ -82,6 +87,17 @@ LINES: Dict[str, List[Tuple[str, str]]] = {
     ],
 }
 ACCENT = {"AU": ("australian", "aussie"), "GB": ("british", "english", "uk")}
+
+
+def filler_lines() -> List[Tuple[str, str]]:
+    """The agent's short sounds (agent/humanize.py), as bake-off lines."""
+    from agent.humanize import ALL_CLIPS
+
+    return [(re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-"), t) for t in ALL_CLIPS]
+
+
+def lines_for(country: str, fillers: bool) -> List[Tuple[str, str]]:
+    return filler_lines() if fillers else LINES[country]
 
 
 @dataclass
@@ -269,12 +285,23 @@ def aura_candidates(countries: List[str], extra: Sequence[str] = ()) -> List[Can
 
 # ── Run ────────────────────────────────────────────────────────────────────
 
-async def run(candidates: List[Candidate], out: Path) -> List[Result]:
+def _as_played(pcm: bytes) -> Tuple[bytes, bytes]:
+    """A filler clip the way a call plays it (trimmed, faded, 48 kHz), plus a 24 kHz copy for the phone version."""
+    import numpy as np
+
+    from agent.humanize import _resample_int16, trim_clip
+
+    clip, rate, _ = trim_clip(pcm, RATE, 1)
+    back = _resample_int16(np.frombuffer(clip, dtype=np.int16), rate, RATE).tobytes() if clip else b""
+    return clip, back
+
+
+async def run(candidates: List[Candidate], out: Path, *, fillers: bool = False) -> List[Result]:
     results: List[Result] = []
     async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0)) as client:
         for c in candidates:
             print(f"  {c.country} {c.provider:<10} {c.model:<20} {c.label}")
-            for line_id, raw in LINES[c.country]:
+            for line_id, raw in lines_for(c.country, fillers):
                 text = normalize_numbers(clean_for_speech(raw))
                 try:
                     pcm, ttfb = await synth(client, c, text)
@@ -282,13 +309,20 @@ async def run(candidates: List[Candidate], out: Path) -> List[Result]:
                     results.append(Result(c, line_id, text, None, 0.0, str(e)[:200]))
                     print(f"      {line_id}: FAILED {str(e)[:120]}")
                     continue
-                write_wav(out / c.slug / f"{line_id}.wav", pcm, RATE)
+                if fillers:
+                    hd, pcm = _as_played(pcm)
+                    if not pcm:
+                        results.append(Result(c, line_id, text, ttfb, 0.0, "nothing audible after trimming"))
+                        continue
+                    write_wav(out / c.slug / f"{line_id}.wav", hd, 48_000)
+                else:
+                    write_wav(out / c.slug / f"{line_id}.wav", pcm, RATE)
                 write_wav(out / c.slug / f"{line_id}.phone.wav", telephone(pcm), 8000)
                 results.append(Result(c, line_id, text, ttfb, len(pcm) / 2 / RATE))
     return results
 
 
-def report(results: List[Result], out: Path) -> None:
+def report(results: List[Result], out: Path, *, fillers: bool = False) -> None:
     with open(out / "results.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["country", "provider", "model", "voice_id", "voice", "line", "chars", "ttfb_ms", "audio_s", "error"])
@@ -304,7 +338,7 @@ def report(results: List[Result], out: Path) -> None:
         head = "".join(f"<th>{html.escape(c.provider)}<br><small>{html.escape(c.model)}</small><br>"
                        f"<b>{html.escape(c.label)}</b><br><code>{html.escape(c.voice_id)}</code></th>" for c in mine)
         body = []
-        for line_id, raw in LINES[cc]:
+        for line_id, raw in lines_for(cc, fillers):
             cells = []
             for c in mine:
                 r = next((r for r in results if r.candidate.slug == c.slug and r.line_id == line_id), None)
@@ -345,6 +379,8 @@ async def main() -> None:
     parser.add_argument("--deepgram-voices", default="", help="extra Deepgram voices, e.g. flux-kit-en,flux-colin-en")
     parser.add_argument("--no-aura", action="store_true", help="skip the Deepgram voices")
     parser.add_argument("--out", default="", help="output folder (default scratch/bakeoff/<time>)")
+    parser.add_argument("--fillers", action="store_true",
+                        help="render the agent's 'hmm' / 'mm-hmm' clips instead of the dental lines")
     args = parser.parse_args()
 
     countries = ["AU", "GB"] if args.country == "both" else [args.country]
@@ -358,8 +394,8 @@ async def main() -> None:
         sys.exit("No candidates: set CARTESIA_API_KEY (and DEEPGRAM_API_KEY for the Aura baseline) in .env")
     out = Path(args.out) if args.out else ROOT / "scratch" / "bakeoff" / datetime.now().strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
-    print(f"Rendering {len(candidates)} voice(s) × {len(LINES[countries[0]])} lines → {out}")
-    report(await run(candidates, out), out)
+    print(f"Rendering {len(candidates)} voice(s) × {len(lines_for(countries[0], args.fillers))} lines → {out}")
+    report(await run(candidates, out, fillers=args.fillers), out, fillers=args.fillers)
 
 
 if __name__ == "__main__":

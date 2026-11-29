@@ -1,0 +1,31 @@
+{
+  "id": "seed_dental_small_talk",
+  "title": "Small talk first: answers like a person, then helps",
+  "tenant": {
+    "name": "Harbourline Dental",
+    "vertical": "dental",
+    "timezone": "Australia/Sydney",
+    "country": "AU",
+    "currency": "AUD",
+    "description": "",
+    "hours": [{"dow": 0, "open": "08:00", "close": "18:00"}, {"dow": 1, "open": "08:00", "close": "18:00"},
+              {"dow": 2, "open": "08:00", "close": "18:00"}, {"dow": 3, "open": "08:00", "close": "18:00"},
+              {"dow": 4, "open": "08:00", "close": "18:00"}, {"dow": 5, "open": "08:00", "close": "18:00"},
+              {"dow": 6, "open": "08:00", "close": "18:00"}],
+    "agent": {"name": "Ava", "tone": "warm"},
+    "services": [
+      {"name": "New patient examination", "duration_min": 45, "category": "routine",
+       "price": {"amount": 9500, "currency": "AUD", "display": "$95"}},
+      {"name": "Check-up and clean", "duration_min": 45, "category": "routine",
+       "price": {"amount": 22000, "currency": "AUD", "display": "from $220"}},
+      {"name": "Emergency appointment", "duration_min": 30, "category": "emergency"}
+    ],
+    "knowledge": []
+  },
+  "caller_turns": ["Oh hi! How are you today?"],
+  "expect": {
+    "intent": "Answers the small talk briefly and warmly like a person would (e.g. good, thanks), then asks what it can do for them. Does not say it's an AI unprompted, does not deliver a scripted menu of services, one or two short sentences.",
+    "must_call": [],
+    "must_not_call": ["book_appointment", "check_availability"]
+  }
+}

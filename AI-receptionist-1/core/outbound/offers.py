@@ -64,7 +64,8 @@ FENCE_TAG = re.compile(r"</?\s*(?:offer|prospect_research|campaign_notes|lead_no
                        r"website_text|rules)\b[^>]*>", re.IGNORECASE)
 _URL = re.compile(r"https?://|www\.", re.IGNORECASE)
 _OPT_OUT = ("off our list", "off the list", "opt out", "not to be called", "stop calling", "rather not")
-# The opener must say the *caller* is an AI, not merely mention AI ("we build AI tools" is not a disclosure).
+# Where an opener must say the *caller* is an AI (up front where the law requires it,
+# core/compliance/ai_disclosure.py), it must say so properly: "we build AI tools" is not a disclosure.
 _AI_IDENTITY = re.compile(
     r"\b(i'?m|i am)\s+(an?\s+|the\s+)?(ai|artificial[- ]intelligence)\b"
     r"|\b(an?|the)\s+(ai|artificial[- ]intelligence)\s+(assistant|agent|voice|caller|receptionist|system|model|bot)\b"
@@ -102,12 +103,29 @@ def scrub(value: Any) -> Any:
     return value
 
 
-def check_opener(text: str, *, company: Optional[str] = None) -> List[str]:
-    """What an AI opener must contain. Empty list = fine."""
+def says_ai(text: str) -> bool:
+    """True when `text` says the caller is an AI ("I'm an AI", "an AI assistant from …")."""
+    return bool(_AI_IDENTITY.search(" ".join((text or "").lower().replace("’", "'").split())))
+
+
+_CLAIMS_HUMAN = re.compile(r"\breal person\b|\bi'?m (?:a )?human\b|\bi am (?:a )?human\b|\bi'?m not (?:an? )?(?:ai|robot|bot)\b"
+                           r"|\bi am not (?:an? )?(?:ai|robot|bot)\b", re.IGNORECASE)
+MAX_OPENER_CHARS = 360
+# Where the law requires it, "I'm an AI assistant." is added after the first sentence: room for it.
+MAX_DISCLOSED_OPENER_CHARS = MAX_OPENER_CHARS + 24
+
+
+def check_opener(text: str, *, company: Optional[str] = None, require_ai: bool = False,
+                 max_chars: int = MAX_OPENER_CHARS) -> List[str]:
+    """What an opener must contain. Empty list = fine.
+
+    It names the company, offers a way to opt out, never mentions recording and never claims to be a
+    person. It needn't say it's an AI (the agent says so whenever asked, owner's decision 2026-11-29);
+    `require_ai` checks the version spoken where the law requires it up front (persona.with_disclosure)."""
     company = company if company is not None else settings.SALES_COMPANY_NAME
-    low = (text or "").lower()
+    low = (text or "").lower().replace("’", "'")
     problems = []
-    if not _AI_IDENTITY.search(" ".join(low.replace("’", "'").split())):
+    if require_ai and not says_ai(low):
         problems.append("does not say it is an AI (e.g. \"this is Ava, an AI assistant from …\")")
     if not company or company.lower() not in low:
         problems.append("does not name the company")
@@ -115,11 +133,19 @@ def check_opener(text: str, *, company: Optional[str] = None) -> List[str]:
         problems.append("does not offer a way to opt out (e.g. \"…just say so and I'll take you off our list\")")
     if "recorded" in low:
         problems.append("mentions recording (calls are never recorded)")
-    if "real person" in low or "i'm human" in low or "i am human" in low:
-        problems.append("claims to be a person")
-    if len(text or "") > 360:
-        problems.append("is too long to say in one breath (360 characters at most)")
+    if _CLAIMS_HUMAN.search(low):
+        problems.append("claims to be a person (the agent is an AI and says so when asked)")
+    if len(text or "") > max_chars:
+        problems.append(f"is too long to say in one breath ({max_chars} characters at most)")
     return problems
+
+
+def disclosed_opener_problems(text: str, *, company: str) -> List[str]:
+    """Problems with the opener as spoken where the law requires saying it's an AI up front."""
+    from core.outbound.persona import with_disclosure
+
+    return check_opener(with_disclosure(text), company=company, require_ai=True,
+                        max_chars=MAX_DISCLOSED_OPENER_CHARS)
 
 
 # ── The shape of an offer ────────────────────────────────────────────────────
@@ -461,6 +487,10 @@ def validate_issues(s: OfferSettings) -> List[Issue]:
             out.problem(f"{f}.{key}", *placeholder_problems(f"Variant {v.label}: {label}", text, "prompt"))
         out.problem(f"{f}.cold_opener", *[f"Variant {v.label}: the opener {p}"
                                           for p in check_opener(render(v.cold_opener, values), company=s.company_name)])
+        out.problem(f"{f}.cold_opener", *[f"Variant {v.label}: where the law requires saying it's an AI up front, "
+                                          f"the opener {p}" for p in disclosed_opener_problems(
+                                              render(v.cold_opener, values), company=s.company_name)
+                                          if "too long" in p])
         for key, label, text in (("cold_opener", "opener", v.cold_opener), ("pitch", "pitch", v.pitch),
                                  ("first_question", "first question", v.first_question)):
             if _URL.search(text):
@@ -481,8 +511,10 @@ def validate_issues(s: OfferSettings) -> List[Issue]:
     if s.voicemail:
         out.problem("voicemail", *placeholder_problems("Voicemail", s.voicemail, "voicemail"))
         low = render(s.voicemail, {**values, "callback": "{callback}"}).lower()
-        if " ai " not in f" {low} " and "an ai" not in low:
-            out.problem("voicemail", "Voicemail: must say it is an AI")
+        # No AI line needed: voicemails only go to people who agreed to calls in "an artificial (AI-generated)
+        # voice" (the consent text), and where the law requires it up front the agent adds it.
+        if _CLAIMS_HUMAN.search(low.replace("’", "'")):
+            out.problem("voicemail", "Voicemail: claims to be a person (the agent is an AI)")
         if s.company_name.lower() not in low:
             out.problem("voicemail", "Voicemail: must name the company")
         if "{callback}" not in s.voicemail:

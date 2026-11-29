@@ -69,27 +69,30 @@ def test_answer_window_open_lunch_and_after_hours():
 def test_dental_greetings_follow_the_moment_of_the_call():
     t = _dental()
     lunch = t.greeting_text(_mon(13, 10))
-    assert lunch.startswith(f"{NOTICE}Thanks for calling Harbour Smiles. Our reception team is currently on a "
-                            "short lunch break")
-    assert "AI assistant" in lunch and lunch.endswith("How can I help?")
+    assert lunch == ("Thanks for calling Harbour Smiles. Our reception team is on a short lunch break, but I can "
+                     f"book your appointment right now. {NOTICE}How can I help?")
+    assert "AI" not in lunch            # said whenever they ask, not up front (owner's decision, 2026-11-29)
     closed = t.greeting_text(_mon(19))
-    assert "We're currently closed" in closed and "AI assistant" in closed
-    assert t.greeting_text(_mon(10)).startswith(f"{NOTICE}Thanks for calling Harbour Smiles, this is Aria")
+    assert "We're closed at the moment" in closed and "urgent message" in closed and "AI" not in closed
+    assert t.greeting_text(_mon(10)) == f"Thanks for calling Harbour Smiles, this is Aria. {NOTICE}How can I help?"
     overflow = _dental(answering_mode="overflow")
-    assert "Our receptionists are helping other patients" in overflow.greeting_text(_mon(10))
+    assert "Our receptionists are with other patients" in overflow.greeting_text(_mon(10))
     assert "lunch break" in overflow.greeting_text(_mon(13, 10))
     assert t.greeting_text() == t.greeting_text(_mon(10))      # no time given: the standard greeting
 
 
-def test_dental_transcription_notice_comes_first_and_custom_greetings_are_kept():
-    # Calls are never recorded, but every call is transcribed, and dental callers hear that first.
+def test_dental_transcription_notice_comes_before_the_caller_speaks_and_custom_greetings_are_kept():
+    # Calls are never recorded, but every call is transcribed, and dental callers hear that before they
+    # say anything: right after the opening, before "How can I help?".
     t = _dental()
-    assert t.greeting_text(_mon(13, 10)).startswith(f"{NOTICE}Thanks for calling")
+    assert t.greeting_text(_mon(13, 10)).endswith(f"{NOTICE}How can I help?")
     own = _dental(agent={"call_notice": "  Calls are transcribed  so the team can follow up. "})
-    assert own.greeting_text(_mon(19)).startswith("Calls are transcribed so the team can follow up. Thanks for calling")
+    assert own.greeting_text(_mon(19)).endswith("Calls are transcribed so the team can follow up. How can I help?")
     custom = _dental(agent={"greeting": "Hello from Harbour Smiles, I'm Aria, the AI assistant."})
-    assert custom.greeting_text(_mon(13, 10)) == (f"{NOTICE}Hello from Harbour Smiles, I'm Aria, the AI assistant. "
+    assert custom.greeting_text(_mon(13, 10)) == (f"Hello from Harbour Smiles, I'm Aria, the AI assistant. {NOTICE}"
                                                   "How can I help?")
+    asks = _dental(agent={"greeting": "Harbour Smiles, how can I help?"})              # opens with its question
+    assert asks.greeting_text(_mon(10)) == f"{NOTICE}Harbour Smiles, how can I help?"
     told = _dental(agent={"greeting": "Hi, I'm Aria, the AI assistant; this call is transcribed. How can I help?"})
     assert not told.greeting_text(_mon(10)).startswith("Just so you know")      # already said: not twice
     # A recording notice left over from before is ignored: no audio is recorded any more.
@@ -99,7 +102,7 @@ def test_dental_transcription_notice_comes_first_and_custom_greetings_are_kept()
 
 def test_other_verticals_keep_their_greeting_at_any_time():
     salon = _dental(vertical="salon", agent={"recording": {"enabled": True}})
-    expected = ("Thanks for calling Harbour Smiles, this is Aria, Harbour Smiles's virtual assistant. "
+    expected = ("Thanks for calling Harbour Smiles, this is Aria. "
                 "This call is transcribed for the team. How can I help?")              # an AU business
     for moment in (_mon(10), _mon(13, 10), _mon(20), None):
         assert salon.greeting_text(moment) == expected

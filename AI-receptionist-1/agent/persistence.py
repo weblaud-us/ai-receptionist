@@ -24,6 +24,7 @@ from config import settings
 from core.billing import carrier_rates
 from core.billing.costs import call_cost_usd
 from core.billing.usage import refresh_period_usage
+from core.compliance.ai_disclosure import asks_if_ai
 from core.integrations import webhooks
 from core.phone import mask_phone
 from core.repositories import Repos
@@ -99,6 +100,12 @@ def call_document(state: CallState, *, final: bool) -> dict[str, Any]:
         "fallbacks": state.fallbacks,
         "transfer": state.transfer,
         "clinical_guard_hits": state.clinical_guard_hits,   # > 0: worth a look in transcript review
+        "honesty_guard_hits": state.honesty_guard_hits,
+        "sounds": state.sounds,
+        "ai_asked": state.ai_asked,
+        "audio_stalls": state.audio_stalls,                 # > 0: the caller may have heard gaps (agent/health.py)
+        "audio_stall_max_ms": state.audio_stall_max_ms,
+        "audio_stalls_starved": state.audio_stalls_starved,
         "after_hours": _after_hours(state),
         "answer_window": _answer_window(state),
         "overflow": _overflow(state),
@@ -129,6 +136,8 @@ class CallRecorder:
                     "role": role, "text": text, "at": _utcnow(),
                     "interrupted": bool(getattr(item, "interrupted", False)),
                 })
+                if role == "user" and asks_if_ai(text):    # how often callers wonder (voice-quality page)
+                    self.state.ai_asked += 1
                 self._dirty = True
 
     def start(self) -> None:

@@ -106,10 +106,10 @@ GREETING_WHATSAPP = (
     "How may I assist you today?"
 )
 
-# ⚖ AI disclosure at the start of every call (EU AI Act, US state bot-disclosure laws, UAE TDRA).
+# The legacy Twilio voice path. Like every call (owner's decision, 2026-11-29), it doesn't open with "I'm an
+# AI": the assistant says so whenever asked (the prompts below) and never claims to be a person.
 GREETING_VOICE = (
-    "Thank you for calling {hotel_name}. "
-    "This is {receptionist_name}, the hotel's virtual assistant. How may I help you today?"
+    "Thank you for calling {hotel_name}, this is {receptionist_name}. How can I help?"
 )
 
 

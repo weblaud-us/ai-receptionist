@@ -118,7 +118,7 @@ def test_callback_line_and_callback_opener():
 def test_a_bad_callback_opener_cannot_be_published():
     s = of.OfferSettings.model_validate({**seeds()[WEBLAUD_ID], "callback_opener": "Hi {contact}, it's me again!"})
     problems = [i.message for i in of.validate_issues(s) if i.level == "problem" and i.field == "callback_opener"]
-    assert any("does not say it is an AI" in p for p in problems)
+    assert any("does not name the company" in p for p in problems)
     assert any("opt out" in p for p in problems)
 
 

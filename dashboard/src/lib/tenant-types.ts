@@ -33,6 +33,8 @@ export interface AgentConfig {
   max_call_minutes: number
   transcript_retention_days: number
   stt_keyterms?: string[]
+  /** "Say it like this": words the voice says wrong and how to say them (applied to speech only). */
+  pronunciations?: { word: string; say: string }[]
 }
 
 /** Day-before confirmation calls (Phase 2.5). */
@@ -170,6 +172,8 @@ export interface TenantContext {
   legacy: boolean
   vertical: { key: Vertical; label: string; labels: VerticalLabels; uses_scheduling: boolean; tools: string[] }
   greeting: string
+  /** The practice's law requires the greeting to say it's an AI (EU/EEA, UAE); elsewhere it's said when asked. */
+  ai_upfront?: boolean
   billing?: BillingBrief
   /** False: the platform sends no SMS, so text-only options are hidden. */
   sms_enabled?: boolean

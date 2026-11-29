@@ -49,7 +49,16 @@ class CallState:
     # Landing-page live demo: the visitor's lead (web_demo_leads), from the server-signed token
     web_demo_lead_id: Optional[str] = None
     clinical_guard_hits: int = 0              # medicine/diagnosis talk replaced before it was spoken (speech.py)
+    honesty_guard_hits: int = 0               # "I'm a real person"-style denials replaced before they were spoken
     fillers_used: list[str] = field(default_factory=list)       # "one moment…" lines already said (agent/fillers.py)
+    tool_running: bool = False                # a tool is running: its own "one moment" filler may speak (fillers.py)
+    sounds: dict[str, int] = field(default_factory=dict)        # {"pause": 2, "backchannel": 5} (agent/humanize.py)
+    ai_asked: int = 0                         # times the caller asked whether they're talking to an AI
+    # The machine was too busy to send audio on time (agent/health.py). starved = the process barely ran
+    # (an overloaded host), as opposed to slow code of our own.
+    audio_stalls: int = 0
+    audio_stall_max_ms: int = 0
+    audio_stalls_starved: int = 0
 
     @property
     def tenant_id(self) -> str:

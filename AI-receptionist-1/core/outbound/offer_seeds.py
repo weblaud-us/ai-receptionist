@@ -108,12 +108,12 @@ def weblaud_studio() -> Dict[str, Any]:
             "body": ("Hi {first_name},\n\nYour 15-minute {meeting_label} with {host} is booked for {when}.\n"
                      "{meeting_url}\n\nTo make the most of it, have one process or project in mind that you'd like "
                      "to improve. Reply to this email if you need to change the time.")},
-        "consented_opener": ("Hi, this is {persona}, an AI assistant from {company}. You asked us for a call about "
-                             "custom AI and software for {business}. Is now a good time? If you'd rather not hear "
-                             "from us, just say so and I'll take you off our list."),
-        "voicemail": ("Hi, this is {persona}, an AI assistant from {company}, returning your request for a call "
-                      "about custom AI and software. You can reach us on {callback}. If you'd prefer no more calls, "
-                      "call that number and tell us. Thanks, goodbye."),
+        "consented_opener": ("Hi, this is {persona} from {company}. You asked us for a call about custom AI and "
+                             "software for {business}. Is now a good time? If you'd rather not hear from us, just "
+                             "say so and I'll take you off our list."),
+        "voicemail": ("Hi, this is {persona} from {company}, returning your request for a call about custom AI and "
+                      "software. You can reach us on {callback}. If you'd prefer no more calls, call that number "
+                      "and tell us. Thanks, goodbye."),
         "consent_text": (
             "By ticking this box and pressing the button, I agree that {company} may call the phone number I "
             "entered using an artificial (AI-generated) voice and automated dialling technology, to tell me about "
@@ -121,8 +121,8 @@ def weblaud_studio() -> Dict[str, Any]:
             "out at any time by saying so on a call."),
         "variants": [
             {"id": "ai_automation", "label": "AI automation first",
-             "cold_opener": ("Hi, this is {persona}, an AI assistant calling from {company}, a software studio. Am I "
-                             "speaking with the owner or manager of {business}? " + _OPT_OUT),
+             "cold_opener": ("Hi, this is {persona} from {company}, a software studio. Have I got the owner or "
+                             "manager of {business}? " + _OPT_OUT),
              "first_question": "What takes your team the most time each week that feels like it should be automatic?",
              "pitch": ("We build AI automations that take that kind of work off your team, at a fixed price agreed "
                        "up front, and you own the code. Would a free 15-minute discovery call this week be useful?"),
@@ -130,8 +130,8 @@ def weblaud_studio() -> Dict[str, Any]:
                               "manager of {business}? I'll be quick, and if you'd rather not get calls like this, "
                               "say so and I'll take you off our list.")},
             {"id": "custom_software", "label": "Website and ops platform first",
-             "cold_opener": ("Hi, this is {persona}, an AI assistant calling from {company} about the software "
-                             "{business} runs on. Is the owner or manager around? " + _OPT_OUT),
+             "cold_opener": ("Hi, it's {persona} from {company}, quick one about the software {business} runs on. "
+                             "Is the owner or manager around? " + _OPT_OUT),
              "first_question": "Which tools or spreadsheets are you running the business on today?",
              "pitch": ("We build custom web apps, portals and mobile apps that replace the workarounds, in "
                        "fixed-price sprints of a few weeks. Could I set up a free 15-minute discovery call?"),
@@ -142,10 +142,11 @@ def weblaud_studio() -> Dict[str, Any]:
     }
 
 
-# Spoken when they asked us to call back (SALES_LEARNING_PLAN.md Phase 1). Like every opener: says it
-# is an AI, names the company and offers the way off the list. The built-in legacy offer has none.
-_CALLBACK_OPENER = ("Hi, it's {persona}, the AI assistant from {company}, calling back as arranged. Is now still a "
-                    "good time? If you'd rather we didn't call, just say so and I'll take you off our list.")
+# Spoken when they asked us to call back (SALES_LEARNING_PLAN.md Phase 1). Like every opener: names the
+# company and offers the way off the list (and says it's an AI up front where the law requires,
+# persona.with_disclosure). The built-in legacy offer has none.
+_CALLBACK_OPENER = ("Hi, it's {persona} from {company}, calling back as arranged. Is now still a good time? If "
+                    "you'd rather we didn't call, just say so and I'll take you off our list.")
 
 
 def seeds() -> Dict[str, Dict[str, Any]]:
@@ -223,13 +224,13 @@ def weblaud_websites() -> Dict[str, Any]:
             "body": ("Hi {first_name},\n\nYour 15-minute {meeting_label} with {host} is booked for {when}.\n"
                      "{meeting_url}\n\nIf you have a Facebook page, photos or a logo you'd like on the site, have them "
                      "handy. Reply to this email if you need to change the time.")},
-        "consented_opener": ("Hi, this is {persona}, an AI assistant from {company}. You asked us for a call about a "
-                             "website for {business}. Is now a good time? If you'd rather not hear from us, just say "
-                             "so and I'll take you off our list."),
+        "consented_opener": ("Hi, this is {persona} from {company}. You asked us for a call about a website for "
+                             "{business}. Is now a good time? If you'd rather not hear from us, just say so and I'll "
+                             "take you off our list."),
         "callback_opener": _CALLBACK_OPENER,
-        "voicemail": ("Hi, this is {persona}, an AI assistant from {company}, returning your request for a call "
-                      "about a website. You can reach us on {callback}. If you'd prefer no more calls, call that "
-                      "number and tell us. Thanks, goodbye."),
+        "voicemail": ("Hi, this is {persona} from {company}, returning your request for a call about a website. You "
+                      "can reach us on {callback}. If you'd prefer no more calls, call that number and tell us. "
+                      "Thanks, goodbye."),
         "consent_text": (
             "By ticking this box and pressing the button, I agree that {company} may call the phone number I "
             "entered using an artificial (AI-generated) voice and automated dialling technology, to tell me about "
@@ -237,8 +238,8 @@ def weblaud_websites() -> Dict[str, Any]:
             "any time by saying so on a call."),
         "variants": [
             {"id": "no_website", "label": "They have no website",
-             "cold_opener": ("Hi, this is {persona}, an AI assistant calling from {company}. We build websites, and I "
-                             "couldn't find one for {business}. Am I speaking with the owner or manager? " + _OPT_OUT),
+             "cold_opener": ("Hi, this is {persona} from {company}. We build websites, and I couldn't find one for "
+                             "{business}. Have I got the owner or manager? " + _OPT_OUT),
              "first_question": "When people look you up online today, what do they find?",
              "pitch": ("We build a simple website that works on phones, with your services, hours and a call button, "
                        "at a fixed price agreed up front. Could I set up a free 15-minute call to talk it through?"),
@@ -246,8 +247,8 @@ def weblaud_websites() -> Dict[str, Any]:
                               "{business}. Is this the owner or manager? If you'd rather not get calls like this, say "
                               "so and I'll take you off our list.")},
             {"id": "social_only", "label": "Only a Facebook or Instagram page",
-             "cold_opener": ("Hi, this is {persona}, an AI assistant calling from {company}. I found {business} on "
-                             "social media but not a website of its own. Is the owner or manager around? " + _OPT_OUT),
+             "cold_opener": ("Hi, this is {persona} from {company}. I found {business} on social media but not a "
+                             "website of its own. Is the owner or manager around? " + _OPT_OUT),
              "first_question": "Do most of your customers find you through Facebook, or some other way?",
              "pitch": ("A website works alongside your page: it shows up when people search and it's yours. We build "
                        "it at a fixed price agreed up front. Could I set up a free 15-minute call?"),
@@ -255,8 +256,8 @@ def weblaud_websites() -> Dict[str, Any]:
                               "website of its own. Is the owner or manager around? If you'd rather not get calls like "
                               "this, say so and I'll take you off our list.")},
             {"id": "site_refresh", "label": "Their website needs work",
-             "cold_opener": ("Hi, this is {persona}, an AI assistant calling from {company} about the website for "
-                             "{business}. Am I speaking with the owner or manager? " + _OPT_OUT),
+             "cold_opener": ("Hi, this is {persona} from {company}, about the website for {business}. Have I got "
+                             "the owner or manager? " + _OPT_OUT),
              "first_question": "How many of your new customers come from your website today?",
              "pitch": ("We rebuild websites so they're fast and easy to use on a phone, at a fixed price agreed up "
                        "front, and we offer a free website audit. Could I set up a 15-minute call?"),

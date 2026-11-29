@@ -15,9 +15,11 @@ answer today.
    you miss.
 6. **Call your own number** from another phone and check that it answers.
 
-What callers hear first: "Thanks for calling [your business], this is [name], [your business]'s
-virtual assistant." It always says it's a virtual assistant. That's required by law in many places,
-and callers appreciate it.
+What callers hear first: "Thanks for calling [your business], this is [name]. Just so you know, this
+call is transcribed for the practice. How can I help?" Whenever a caller asks whether they're talking to
+a person, it says yes, it's your AI assistant, tells them what it can do, and offers to get someone from
+the team. It never pretends to be a person. (Where the law requires it, such as in the EU, it says it's
+an AI in the greeting too.)
 
 ## After setup
 

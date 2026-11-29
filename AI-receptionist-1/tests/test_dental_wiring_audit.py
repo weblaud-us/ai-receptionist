@@ -114,15 +114,15 @@ def test_greeting_uses_the_call_start_in_the_practices_own_timezone():
                                           timezone=SYD, hours=SPLIT))
     # Monday 23 Nov 2026, 02:30 UTC = 13:30 in Sydney (AEDT, +11): reception is at lunch.
     lunch = au.greeting_for(datetime(2026, 11, 23, 2, 30, tzinfo=UTC))
-    assert lunch.startswith("Just so you know, this call is transcribed for the practice. Thanks for calling Harbour Smiles. "
-                            "Our reception team is currently on a short lunch break")
+    assert lunch.startswith("Thanks for calling Harbour Smiles. Our reception team is on a short lunch break")
+    assert "Just so you know, this call is transcribed for the practice." in lunch
     # 13:30 UTC is 00:30 Tuesday in Sydney: closed, not lunch (a server-clock bug would say lunch).
-    assert "We're currently closed" in au.greeting_for(datetime(2026, 11, 23, 13, 30, tzinfo=UTC))
+    assert "We're closed at the moment" in au.greeting_for(datetime(2026, 11, 23, 13, 30, tzinfo=UTC))
     uk = VoiceProfile(tenant=TenantConfig(_id="t2", name="Kensington Dental", slug="kd", vertical="dental",
                                           timezone="Europe/London", hours=SPLIT, answering_mode="overflow"))
     # 13:15 UTC in November = 13:15 GMT; in July it is 14:15 BST (open, so the overflow greeting).
     assert "lunch break" in uk.greeting_for(datetime(2026, 11, 23, 13, 15, tzinfo=UTC))
-    assert "helping other patients" in uk.greeting_for(datetime(2026, 7, 13, 13, 15, tzinfo=UTC))
+    assert "with other patients right now" in uk.greeting_for(datetime(2026, 7, 13, 13, 15, tzinfo=UTC))
 
 
 # ── 3. Split-shift availability ──────────────────────────

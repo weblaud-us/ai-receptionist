@@ -1,0 +1,49 @@
+name: evals-nightly
+
+# The conversation evals against the real LLMs, every night, whether or not anyone pushed (plan
+# 2026-11-29 §9). A provider can change how a model behaves without a release of ours: this is where a
+# reply that suddenly sounds like a chatbot, quotes a made-up fee or claims to be a person shows up.
+# Needs the EVAL_OPENAI_API_KEY secret (and EVAL_ANTHROPIC_API_KEY for the fallback LLM). A few cents a run.
+
+on:
+  schedule:
+    - cron: "30 16 * * *"     # 16:30 UTC: about 3 am in Sydney, when nobody is calling
+  workflow_dispatch:
+
+concurrency:
+  group: evals-nightly
+  cancel-in-progress: false
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: AI-receptionist-1
+    env:
+      APP_ENV: development
+      EVAL_OPENAI_API_KEY: ${{ secrets.EVAL_OPENAI_API_KEY }}
+      EVAL_ANTHROPIC_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Evals key present
+        run: |
+          if [ -z "$EVAL_OPENAI_API_KEY" ]; then
+            echo "::error::EVAL_OPENAI_API_KEY is not set: the nightly evals can't run"
+            exit 1
+          fi
+      - name: Voice and sales agent evals (main LLM)
+        run: uv run --frozen pytest tests/evals -rs
+        env:
+          RUN_EVALS: "1"
+      - name: Voice and sales agent evals (fallback LLM)
+        if: env.EVAL_ANTHROPIC_API_KEY != ''
+        run: uv run --frozen pytest tests/evals -rs
+        env:
+          RUN_EVALS: "1"
+          EVAL_LLM: fallback

@@ -70,12 +70,17 @@ async def test_publish_creates_an_immutable_version_and_campaigns_pin_it(admin, 
     detail = admin.get(f"/platform/sales/offers/{oid}").json()
     assert [v["version"] for v in detail["versions"]] == [2, 1] and detail["campaigns"][0]["id"] == cid
 
-    # publishing refuses an offer whose opener doesn't disclose the AI
-    bad = {**changed, "variants": [{**body["variants"][0], "cold_opener": "Hi, it's Sam from WebLaud. Got a sec? "
-                                    "If you'd rather not get calls like this, just say so."}]}
+    # publishing refuses an offer whose opener claims to be a person; one with no AI line is fine (the
+    # agent says so when asked, and up front where the law requires: owner's decision, 2026-11-29)
+    bad = {**changed, "variants": [{**body["variants"][0], "cold_opener": "Hi, it's Sam from WebLaud, a real person. "
+                                    "Got a sec? If you'd rather not get calls like this, just say so."}]}
     admin.patch(f"/platform/sales/offers/{oid}", json=bad)
     refused = admin.post(f"/platform/sales/offers/{oid}/publish")
-    assert refused.status_code == 422 and "does not say it is an AI" in refused.json()["detail"]
+    assert refused.status_code == 422 and "claims to be a person" in refused.json()["detail"]
+    plain = {**changed, "variants": [{**body["variants"][0], "cold_opener": "Hi, it's Sam from WebLaud. Got a sec? "
+                                      "If you'd rather not get calls like this, just say so."}]}
+    admin.patch(f"/platform/sales/offers/{oid}", json=plain)
+    assert admin.post(f"/platform/sales/offers/{oid}/publish").json()["version"] == 3
 
     preview = admin.post(f"/platform/sales/offers/{oid}/preview", json={"offer": body}).json()
     assert preview["opener"].startswith("Hi, this is") and "Harbour Dental Studio" in preview["opener"]

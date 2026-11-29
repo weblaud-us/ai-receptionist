@@ -48,7 +48,7 @@ function reviewOf(over: Partial<SingleCallReview> = {}): SingleCallReview {
     offers: [{ id: 'off_weblaud_studio', name: 'WebLaud studio', version: 2, mode: 'ai_cold_b2b_us', reason: '',
       variants: [{ id: 'ai_automation', label: 'AI automation first' }, { id: 'custom_software', label: 'Website first' }] }],
     from_number: '+15125550100', caller_ids: ['+15125550100'],
-    opener: "Hi, this is Sam, an AI assistant calling from WebLaud about Joe's Plumbing.",
+    opener: "Hi, this is Sam from WebLaud, quick one about Joe's Plumbing.",
     checks: [{ id: 'call_type', label: 'The AI may call this number', status: 'pass', detail: '' },
       { id: 'calling_window', label: 'Inside calling hours where they are', status: 'pass', detail: '' }],
     failures: [], retry_at: null, local_times: [{ tz: 'America/Chicago', text: 'Tue 17 Nov, 10:00' }],
@@ -79,7 +79,7 @@ describe('Call one business', () => {
     render(<SingleCallSheet call="lead_1" onClose={vi.fn()} />)
     expect(prepare).toHaveBeenCalledTimes(1)
     expect(prepare.mock.calls[0][0]).toEqual({ lead_id: 'lead_1' })            // straight to Preparing: no business step
-    expect(screen.getByText(/an AI assistant calling from WebLaud/)).toBeTruthy()
+    expect(screen.getByText(/Sam from WebLaud, quick one/)).toBeTruthy()
     expect(screen.getByText('AI cold call to a business')).toBeTruthy()
     expect(screen.getByText('About $0.048/min · United States, landline or mobile · a 3-min call ≈ $0.14 (Twilio rate)')).toBeTruthy()
     expect(screen.getByText(/Their site has no online booking/)).toBeTruthy()
@@ -130,7 +130,7 @@ describe('Call one business', () => {
 
   it('when something changed since the review, the fresh review replaces it and nothing is dialled', () => {
     prepare.mockImplementation((_b: unknown, o: Opts<CallPrep>) => o.onSuccess?.(prepOf()))
-    const fresh = reviewOf({ hash: 'hash-2', opener: 'Hi, this is Sam, an AI assistant calling from WebLaud about the new clinic.' })
+    const fresh = reviewOf({ hash: 'hash-2', opener: 'Hi, this is Sam from WebLaud, about the new clinic.' })
     place.mockImplementation((_r: unknown, o: Opts<unknown>) => o.onError?.({ message: 'x', detail: {
       code: 'review_changed', message: 'Something changed since you reviewed this call. Check it again.', review: fresh } }))
     render(<SingleCallSheet call="lead_1" onClose={vi.fn()} />)

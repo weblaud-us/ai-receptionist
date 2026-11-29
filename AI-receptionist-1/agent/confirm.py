@@ -3,11 +3,12 @@ The appointment confirmation call (plan Phase 2.5): one job per call, run by the
 when its dispatch metadata says kind=appointment_confirmation (core/services/confirmation_calls.py).
 
     load tenant + appointment → still worth calling? → session → dial from the practice's number
-    → machine: practice name and number only, hang up → person: fixed opener (AI disclosed), then
+    → machine: practice name and number only, hang up → person: fixed opener, then
     confirm / move / cancel with the shared scheduling tools → on shutdown: call record + outcome
 
-The opener and the voicemail are templates, never model output: the AI is always disclosed first,
-and a voicemail never mentions a time or a treatment.
+The opener and the voicemail are templates, never model output. The agent says it's the practice's AI
+assistant whenever the patient asks, and in the opener where the law requires it
+(core/compliance/ai_disclosure.py); a voicemail never mentions a time or a treatment.
 """
 
 from __future__ import annotations
@@ -22,16 +23,19 @@ from livekit import api
 from livekit.agents import AMD, Agent, JobContext, RunContext, function_tool, get_job_context, room_io
 from livekit.plugins import openai as lk_openai
 
+from agent import humanize
+from agent.health import attach_provider_health, attach_stall_counter
 from agent.persistence import CallRecorder
 from agent.profile import resolve_profile
 from agent.prompt import build_voice_prompt
 from agent.receptionist import end_call_check, hang_up
-from agent.session_factory import build_session, openai_client
-from agent.speech import clean_stream
+from agent.session_factory import build_session, noise_filter, openai_client
+from agent.speech import HesitationLimiter, clean_stream, honesty_counter, pronouncer
 from agent.state import CallState
 from agent.telemetry import attach_telemetry
 from agent.tools import shared_tools
 from config import settings
+from core.compliance.ai_disclosure import upfront_required
 from core.log import set_tenant
 from core.repositories import Repos
 from core.services import availability as av
@@ -64,9 +68,13 @@ class ConfirmAgent(Agent):
         super().__init__(instructions=prompt + "\n\n" + cc.instructions(business=profile.business_name, when=when),
                          tools=tools)
         self.state = state
+        self._say_as = pronouncer(state.profile.tenant.agent.pronunciations)
+        self._hesitations = HesitationLimiter()
 
     def tts_node(self, text: Any, model_settings: Any) -> Any:
-        return Agent.default.tts_node(self, clean_stream(text), model_settings)
+        return Agent.default.tts_node(
+            self, clean_stream(text, on_honesty=honesty_counter(self.state), say_as=self._say_as,
+                               hesitations=self._hesitations), model_settings)
 
     @function_tool()
     async def confirm_appointment(self, context: RunContext) -> str:
@@ -114,18 +122,22 @@ async def run_confirmation(ctx: JobContext, meta: Dict[str, Any]) -> None:
                              sip_trunk_id=trunk, appointment_id=appointment_id)
     session = build_session(ctx.proc.userdata, state)
     attach_telemetry(session, state)
+    attach_provider_health(session, state)
+    stop_counting_stalls = attach_stall_counter(state, settings.VOICE_STALL_WARN_MS)
     recorder = CallRecorder(state)
     recorder.attach(session)
 
     async def _on_shutdown(reason: str) -> None:
+        stop_counting_stalls()
         if state.answered:
             await recorder.finish(reason)
         await cc.record_outcome(tenant_id, appointment_id, status_for(state), call_id=state.call_id)
     ctx.add_shutdown_callback(_on_shutdown)
 
     await session.start(agent=ConfirmAgent(state, when), room=ctx.room,
-                        room_options=room_io.RoomOptions(participant_identity=PATIENT_IDENTITY,
-                                                         delete_room_on_close=True))
+                        room_options=room_io.RoomOptions(
+                            participant_identity=PATIENT_IDENTITY, delete_room_on_close=True,
+                            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter("phone"))))
     amd_llm = lk_openai.LLM(model=AMD_LLM_MODEL, client=openai_client(), temperature=0)
     async with AMD(session, llm=amd_llm, stt=None, participant_identity=PATIENT_IDENTITY, ivr_detection=False,
                    suppress_compatibility_warning=True) as detector:
@@ -151,8 +163,10 @@ async def run_confirmation(ctx: JobContext, meta: Dict[str, Any]) -> None:
             await handle.wait_for_playout()
         await hang_up("machine")
         return
+    asyncio.create_task(humanize.start(ctx.room, session, state))      # "hmm" / "mm-hmm" on a real conversation
     session.say(cc.opener(agent_name=profile.agent_name, business=tenant.name,
-                          patient_first_name=cc.first_name(appt.get("name") or ""), when=when),
+                          patient_first_name=cc.first_name(appt.get("name") or ""), when=when,
+                          disclose=upfront_required(tenant.country)),
                 allow_interruptions=True)
     asyncio.get_running_loop().call_later(MAX_CALL_S, lambda: asyncio.ensure_future(hang_up("max_call_duration")))
 

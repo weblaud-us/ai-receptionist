@@ -113,13 +113,24 @@ async def test_a_moved_booking_counts_as_confirmed(db):
     assert new["confirmation"]["status"] == "confirmed"
 
 
-def test_the_opener_discloses_ai_and_names_no_treatment():
+def test_the_opener_sounds_like_the_practice_and_names_no_treatment():
+    # Owner's decision (2026-11-29): the AI is said whenever the patient asks, and up front only where the
+    # law requires it (core/compliance/ai_disclosure.py).
     text = cc.opener(agent_name="Aria", business="Harbour Smiles", patient_first_name="Mia",
                      when="tomorrow at 10 30 a.m.")
-    assert text.startswith("Hi, this is Aria, the AI assistant at Harbour Smiles.")
+    assert text.startswith("Hi, this is Aria from Harbour Smiles.") and "AI" not in text
     assert "Mia's appointment tomorrow at 10 30 a.m." in text
+    upfront = cc.opener(agent_name="Aria", business="Harbour Smiles", patient_first_name="Mia",
+                        when="tomorrow at 10 30 a.m.", disclose=True)
+    assert upfront.startswith("Hi, this is Aria from Harbour Smiles. I'm an AI assistant. I'm calling about Mia's")
     vm = cc.voicemail(business="Harbour Smiles", phone="02 9000 0000")
     assert "tomorrow" not in vm and "appointment" in vm and "02 9000 0000" in vm
+
+
+def test_the_patient_hears_its_an_ai_when_they_ask():
+    rules = cc.instructions(business="Harbour Smiles", when="tomorrow at ten")
+    assert "if they ask whether you're a person" in rules and "Never say or suggest you're a person" in rules
+    assert "that you're the practice's AI assistant, and asked" not in rules
 
 
 def test_outcomes():

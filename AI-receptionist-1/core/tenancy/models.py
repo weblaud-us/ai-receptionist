@@ -87,6 +87,17 @@ class EndpointingConfig(BaseModel):
 
 
 
+MAX_PRONUNCIATIONS = 50
+
+
+class Pronunciation(BaseModel):
+    """A word the voice says wrong and how to say it ("Mosman" → "Moz-man"). Applied to what the agent
+    says, never shown to the model."""
+    model_config = ConfigDict(extra="ignore")
+    word: str = Field(min_length=1, max_length=40)
+    say: str = Field(min_length=1, max_length=60)
+
+
 class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -107,6 +118,22 @@ class AgentConfig(BaseModel):
     max_call_minutes: int = Field(default=15, ge=1, le=120)
     transcript_retention_days: int = Field(default=90, ge=1, le=3650)   # transcripts purged after this
     stt_keyterms: List[str] = Field(default_factory=list)   # owner's extra words STT should expect
+    # "Say it like this" (dashboard → Assistant): names, suburbs and treatments the voice gets wrong.
+    pronunciations: List[Pronunciation] = Field(default_factory=list)
+
+    @field_validator("pronunciations", mode="before")
+    @classmethod
+    def _pronunciations(cls, v: Any) -> List[Any]:
+        out: List[Any] = []
+        seen: set = set()
+        for raw in v or []:
+            item = raw.model_dump() if isinstance(raw, BaseModel) else dict(raw or {})
+            word = " ".join(str(item.get("word") or "").split())[:40]
+            say = " ".join(str(item.get("say") or "").split())[:60]
+            if word and say and word.lower() not in seen:
+                seen.add(word.lower())
+                out.append({"word": word, "say": say})
+        return out[:MAX_PRONUNCIATIONS]
 
     @field_validator("custom_instructions")
     @classmethod
@@ -139,8 +166,8 @@ class TransferConfig(BaseModel):
     warm: bool = False
 
 
-# ⚖ Words that tell a caller they are talking to an AI. A custom greeting without one gets the
-# standard disclosure sentence added (TenantConfig.greeting_text).
+# ⚖ Words that tell a caller they are talking to an AI. Where the law requires saying so up front, a
+# greeting without one gets the standard disclosure sentence added (TenantConfig.greeting_text).
 _DISCLOSURE_RE = re.compile(
     r"\b(virtual|digital|automated|artificial|ai|a\.i\.|bot|robot|"
     r"asistente virtual|assistant virtuel|virtuelle?r? assistent(in)?|ki|assistente virtuale|"
@@ -715,33 +742,47 @@ class TenantConfig(BaseModel):
     def disclosure_sentence(self) -> str:
         return f"This is {self.agent.name}, {self.name}'s virtual assistant."
 
+    def ai_upfront(self) -> bool:
+        """⚖ The practice's law requires the AI to say so in its first sentence (EU AI Act etc.,
+        core/compliance/ai_disclosure.py). Everywhere else it says so whenever asked."""
+        from core.compliance.ai_disclosure import upfront_required
+
+        return upfront_required(self.country)
+
     def greeting_text(self, local_now: Optional[datetime] = None) -> str:
-        """⚖ AI disclosure in the first sentence (EU AI Act, US state bot laws, UAE TDRA). ≤ 4 s.
-        An owner's custom greeting that doesn't say it is an AI gets the disclosure added.
-        Dental practices without a custom greeting get one for the moment of the call
-        (`local_now`, business-local): lunch break, closed, or reception busy (overflow)."""
+        """The first thing a caller hears, ≤ ~4 s. It doesn't say it's an AI (owner's decision,
+        2026-11-29: callers stop listening): the agent says so whenever asked and never claims to be a
+        person. ⚖ Where the law requires it up front (`ai_upfront`), the disclosure sentence is added,
+        also to an owner's custom greeting. Dental practices without a custom greeting get one for the
+        moment of the call (`local_now`, business-local): lunch break, closed, or reception busy (overflow).
+        The transcription notice comes before the caller says anything."""
         custom = self.agent.greeting.strip()
         state = self.greeting_state(local_now) if (self.vertical == "dental" and not custom) else None
+        upfront = self.ai_upfront()
         if custom:
-            text = custom if has_ai_disclosure(custom) else add_disclosure(custom, self.disclosure_sentence())
+            text = custom
         elif state == "lunch_break":
-            text = (f"Thanks for calling {self.name}. Our reception team is currently on a short lunch break, "
-                    "so I'm their AI assistant and can book your appointment right now.")
+            text = (f"Thanks for calling {self.name}. Our reception team is on a short lunch break, but I can book "
+                    "your appointment right now.")
         elif state == "after_hours":
-            text = (f"Thanks for calling {self.name}. We're currently closed, but I'm the practice's AI assistant "
-                    "and can book your consultation or take an urgent message for the team.")
+            text = (f"Thanks for calling {self.name}. We're closed at the moment, but I can book your appointment "
+                    "or take an urgent message for the team.")
         elif state == "busy_overflow":
-            text = (f"Thanks for calling {self.name}. Our receptionists are helping other patients right now. "
-                    "I'm the practice's AI assistant and can help get you booked in straight away.")
+            text = (f"Thanks for calling {self.name}. Our receptionists are with other patients right now, but I "
+                    "can get you booked in straight away.")
         else:
-            text = (f"Thanks for calling {self.name}, this is {self.agent.name}, "
-                    f"{self.name}'s virtual assistant.")
+            text = f"Thanks for calling {self.name}, this is {self.agent.name}."
+        if upfront and not has_ai_disclosure(text):
+            if not custom and not state:
+                text = f"Thanks for calling {self.name}, this is {self.agent.name}, {self.name}'s virtual assistant."
+            else:
+                text = add_disclosure(text, self.disclosure_sentence())
         lowered = text.lower()
         if self.call_notice_required() and "transcri" not in lowered and "record" not in lowered:
-            if self.vertical == "dental":           # dental: the notice comes first, before any symptoms
-                text = (self.agent.call_notice or DENTAL_CALL_NOTICE) + " " + text
-            else:
-                text += " " + (self.agent.call_notice or DEFAULT_CALL_NOTICE)
+            notice = self.agent.call_notice or (DENTAL_CALL_NOTICE if self.vertical == "dental" else DEFAULT_CALL_NOTICE)
+            # After the opening ("Thanks for calling X, this is Ava."), before the caller says anything. A
+            # greeting that opens with its question gets the notice first.
+            text = add_disclosure(text, notice) if "?" in text else f"{text} {notice}"
         if "?" not in text:
             text += " How can I help?"
         return text

@@ -162,6 +162,42 @@ def spoken_voice(p: VoiceProfile) -> str:
     return f"{chain[0]}:{fixed.get(chain[0]) or _own_voice(p, chain[0])}"
 
 
+class _StickyChunkedStream(lk_tts.FallbackChunkedStream):
+    def _try_recovery(self, tts: Any) -> None:     # the failed voice is not probed, so it doesn't come back
+        return None
+
+
+class _StickySynthesizeStream(lk_tts.FallbackSynthesizeStream):
+    def _try_recovery(self, tts: Any) -> None:
+        return None
+
+
+class StickyFallbackAdapter(lk_tts.FallbackAdapter):
+    """LiveKit's TTS fallback, minus mid-call recovery: once the backup voice takes over, it keeps the call.
+    Stock FallbackAdapter probes the failed voice and switches back as soon as it answers, so a caller could
+    hear one voice, then another, then the first again: the clearest giveaway there is. Each call builds its
+    own adapter, so "never recover" means for the rest of this call; the next call starts on the main voice.
+    (If every voice fails, all are retried, main voice first, as before.)"""
+
+    def synthesize(self, text: str, *, conn_options: Any = lk_tts.fallback_adapter.DEFAULT_FALLBACK_API_CONNECT_OPTIONS
+                   ) -> Any:
+        return _StickyChunkedStream(tts=self, input_text=text, conn_options=conn_options)
+
+    def stream(self, *, conn_options: Any = lk_tts.fallback_adapter.DEFAULT_FALLBACK_API_CONNECT_OPTIONS) -> Any:
+        return _StickySynthesizeStream(tts=self, conn_options=conn_options)
+
+
+def primary_tts(p: VoiceProfile) -> Optional[Any]:
+    """A fresh instance of the voice that speaks first, without its fallbacks. Short clips rendered with
+    it (agent/humanize.py) are always in the call's own voice; if it is down, there's simply no clip,
+    never one cached in the backup voice under the main voice's name."""
+    for name in tts_chain(p):
+        engine = _tts_for(name, p)
+        if engine is not None:
+            return engine
+    return None
+
+
 def build_tts(p: VoiceProfile) -> Any:
     """Voices in the order set by .env (VOICE_TTS_PROVIDER, then VOICE_TTS_FALLBACKS); a business's own
     voice setting goes first. A voice with no key / URL is skipped; if one fails mid-call, LiveKit
@@ -172,7 +208,7 @@ def build_tts(p: VoiceProfile) -> Any:
         raise RuntimeError("No voice configured: set DEEPGRAM_API_KEY, KOKORO_BASE_URL, CARTESIA_API_KEY, "
                            "ELEVENLABS_API_KEY or OPENAI_API_KEY")
     logger.info("Voice order: %s", " → ".join(order))
-    return engines[0] if len(engines) == 1 else lk_tts.FallbackAdapter(engines)
+    return engines[0] if len(engines) == 1 else StickyFallbackAdapter(engines)
 
 
 def _fallback_llm() -> Optional[Any]:
@@ -243,7 +279,26 @@ def interruption_mode() -> str:
 _warned_interrupt = False
 
 
-def turn_handling(p: Optional[VoiceProfile] = None) -> dict[str, Any]:
+def interrupt_min_duration(channel: str = "phone") -> float:
+    """Seconds of caller speech before the agent stops. Browser calls are often a laptop on speakers,
+    where the agent's own echo reaches the mic, so they wait a little longer."""
+    if channel == "browser":
+        return settings.VOICE_INTERRUPT_MIN_DURATION_BROWSER
+    return settings.VOICE_INTERRUPT_MIN_DURATION
+
+
+def noise_filter(channel: str) -> Any:
+    """LiveKit Cloud background-voice cancellation: the telephony model for 8 kHz SIP audio, the
+    full-band one for browser calls (the landing-page demo and test calls are often a laptop in an
+    open office). None when VOICE_NOISE_CANCELLATION is off."""
+    if not settings.VOICE_NOISE_CANCELLATION:
+        return None
+    from livekit.plugins import noise_cancellation
+
+    return noise_cancellation.BVCTelephony() if channel == "phone" else noise_cancellation.BVC()
+
+
+def turn_handling(p: Optional[VoiceProfile] = None, channel: str = "phone") -> dict[str, Any]:
     return {
         # Explicit version: left unset, `start` on our own hosts silently uses the smaller local model.
         "turn_detection": inference.TurnDetector(
@@ -254,9 +309,11 @@ def turn_handling(p: Optional[VoiceProfile] = None) -> dict[str, Any]:
             "enabled": True,
             # Explicit too: unset, production mode turns the adaptive detector off.
             "mode": interruption_mode(),
-            "min_duration": settings.VOICE_INTERRUPT_MIN_DURATION,   # a short "wait!" must stop the agent
-            "false_interruption_timeout": 2.0,
-            "resume_false_interruption": True,  # a cough or "mm-hmm" doesn't kill the sentence
+            "min_duration": interrupt_min_duration(channel),   # a real "wait!" still stops the agent
+            # A stop that turns out not to be an interruption (a cough, echo, "mm-hmm") resumes the
+            # sentence after this. 2 s sounded like the agent had frozen mid-word.
+            "false_interruption_timeout": settings.VOICE_FALSE_INTERRUPTION_TIMEOUT,
+            "resume_false_interruption": True,
         },
         # Preemptive TTS: the first words are already synthesised when the turn is confirmed. Aura is
         # cheap, so the occasional discarded guess costs little and every turn starts sooner.
@@ -285,7 +342,7 @@ def build_session(proc_userdata: dict[str, Any], state: CallState) -> AgentSessi
         stt=build_stt(p, vad),
         llm=build_llm(p),
         tts=build_tts(p),
-        turn_handling=turn_handling(p),  # type: ignore[arg-type]
+        turn_handling=turn_handling(p, getattr(state, "channel", "phone")),  # type: ignore[arg-type]
         user_away_timeout=settings.VOICE_USER_AWAY_TIMEOUT,
         max_tool_steps=MAX_TOOL_STEPS,
     )

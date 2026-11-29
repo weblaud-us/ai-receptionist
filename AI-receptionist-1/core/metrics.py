@@ -16,6 +16,10 @@ Two groups:
    receptionist_provider_errors_last_hour{kind}       LLM / STT / TTS errors seen during calls
    receptionist_provider_fallbacks_last_hour{kind}    times a call switched to a fallback provider
    receptionist_transfers_last_hour{result}           transfer_to_human results
+   receptionist_audio_stalls_last_hour                times a call's audio froze (agent/health.py StallCounter)
+   receptionist_calls_with_stalls_last_hour           calls that had at least one
+   receptionist_honesty_guard_hits_last_hour          "I'm a real person" replaced before it was spoken
+   receptionist_calls_asked_if_ai_last_hour           calls where the caller asked "are you an AI?"
    receptionist_dependency_up{name}                   1 / 0 for mongo and redis
    receptionist_jobs_dead                             jobs that failed every retry
    receptionist_outbound_attempts_last_hour{outcome}  sales dialer results (Phase 4)
@@ -93,9 +97,15 @@ def call_stats(calls: List[Dict[str, Any]], *, now: datetime) -> Dict[str, Any]:
     tool: List[float] = []
     greeting: List[float] = []
     short = 0
+    stalls = stall_calls = honesty = asked = 0
     for c in calls:
         key = (str(c.get("channel") or "phone"), str(c.get("outcome") or "completed"))
         by_outcome[key] = by_outcome.get(key, 0) + 1
+        n_stalls = int(c.get("audio_stalls") or 0)
+        stalls += n_stalls
+        stall_calls += 1 if n_stalls else 0
+        honesty += int(c.get("honesty_guard_hits") or 0)
+        asked += 1 if c.get("ai_asked") else 0
         # Outbound sales calls are often short by design (voicemail, hang up): not a broken-call signal.
         if ((c.get("duration_s") or 0) < SHORT_CALL_S and key[1] not in ("unassigned", "busy")
                 and c.get("direction") != "outbound"):
@@ -117,7 +127,8 @@ def call_stats(calls: List[Dict[str, Any]], *, now: datetime) -> Dict[str, Any]:
         if isinstance(c.get("greeting_latency_s"), (int, float)):
             greeting.append(float(c["greeting_latency_s"]))
     return {"by_outcome": by_outcome, "short": short, "errors": errors, "fallbacks": fallbacks,
-            "transfers": transfers, "plain": plain, "tool": tool, "greeting": greeting}
+            "transfers": transfers, "plain": plain, "tool": tool, "greeting": greeting,
+            "audio_stalls": stalls, "stall_calls": stall_calls, "honesty_hits": honesty, "asked_if_ai": asked}
 
 
 def render_call_metrics(stats: Dict[str, Any], *, active: int, deps: Dict[str, bool], dead_jobs: int,
@@ -161,6 +172,14 @@ def render_call_metrics(stats: Dict[str, Any], *, active: int, deps: Dict[str, b
     tg = Gauge("receptionist_transfers_last_hour", "transfer_to_human results", ["result"], registry=reg)
     for result in ("ok", "failed"):
         tg.labels(result).set(stats["transfers"].get(result, 0))
+    for name, help_, key in (
+        ("receptionist_audio_stalls_last_hour", "Times a call's audio froze (the worker was too busy)", "audio_stalls"),
+        ("receptionist_calls_with_stalls_last_hour", "Calls with at least one audio stall", "stall_calls"),
+        ("receptionist_honesty_guard_hits_last_hour", "Claims to be a person replaced before they were spoken",
+         "honesty_hits"),
+        ("receptionist_calls_asked_if_ai_last_hour", "Calls where the caller asked whether it's an AI", "asked_if_ai"),
+    ):
+        Gauge(name, help_, registry=reg).set(stats.get(key, 0))
     dg = Gauge("receptionist_dependency_up", "1 when the dependency answers", ["name"], registry=reg)
     for name, up in deps.items():
         dg.labels(name).set(1 if up else 0)
@@ -183,7 +202,8 @@ async def _collect() -> bytes:
         calls = await asyncio.wait_for(db.calls.find(  # cross-tenant: platform metrics, counts only
             {"status": "completed", "ended_at": {"$gte": now - COUNT_WINDOW}},
             {"channel": 1, "outcome": 1, "duration_s": 1, "ended_at": 1, "greeting_latency_s": 1, "direction": 1,
-             "turns.latency_s": 1, "turns.tool_turn": 1, "provider_errors": 1, "fallbacks": 1, "transfer": 1},
+             "turns.latency_s": 1, "turns.tool_turn": 1, "provider_errors": 1, "fallbacks": 1, "transfer": 1,
+             "audio_stalls": 1, "honesty_guard_hits": 1, "ai_asked": 1},
         ).limit(5000).to_list(5000), timeout=5)
         active = await asyncio.wait_for(db.calls.count_documents(  # cross-tenant: platform metrics, counts only
             {"status": "in_progress", "started_at": {"$gte": now - STALE_CALL}}), timeout=5)

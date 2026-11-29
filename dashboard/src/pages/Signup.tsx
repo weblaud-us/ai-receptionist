@@ -256,7 +256,7 @@ export default function Signup() {
                   {cat?.terms_url ? <a href={cat.terms_url} target="_blank" rel="noreferrer" className="underline">terms of service</a> : 'terms of service'}
                   {' '}and{' '}
                   {cat?.privacy_url ? <a href={cat.privacy_url} target="_blank" rel="noreferrer" className="underline">privacy policy</a> : 'privacy policy'}.
-                  Callers are told they're speaking with a virtual assistant.
+                  Your assistant tells callers it's an AI whenever they ask.
                 </span>
               </label>
               {error ? <ErrorBanner error={error} /> : null}

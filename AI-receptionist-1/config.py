@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_SECRETS = {"", "change-in-production"}
@@ -239,14 +239,35 @@ class Settings(BaseSettings):
     # adaptive = ML barge-in: stops for "wait"/"no", talks through the caller's "mm-hmm" (audit P0-13).
     # Falls back to plain VAD by itself if the detector can't start.
     VOICE_INTERRUPT_MODE:       Literal["adaptive", "vad"] = Field(default="adaptive")
-    VOICE_INTERRUPT_MIN_DURATION: float = Field(default=0.25, ge=0.1, le=1.5)  # s of speech; "wait!" is ~0.25 s
+    # Seconds of caller speech before the agent stops talking. 0.25 s let a cough or the agent's own echo
+    # stop it mid-sentence (it then resumed: the "stuck, then restart" stutter). Browser calls are often a
+    # laptop on speakers, so they need a little more.
+    VOICE_INTERRUPT_MIN_DURATION: float = Field(default=0.4, ge=0.1, le=1.5)
+    VOICE_INTERRUPT_MIN_DURATION_BROWSER: float = Field(default=0.5, ge=0.1, le=1.5)
+    # After a stop that turns out not to be an interruption, the agent carries on this many seconds later.
+    VOICE_FALSE_INTERRUPTION_TIMEOUT: float = Field(default=1.0, ge=0.3, le=3.0)
     VOICE_PREEMPTIVE_TTS:       bool  = Field(default=True)  # start the voice before the turn is confirmed
     VOICE_ENDPOINTING_MIN_DELAY: float = Field(default=0.3)  # raise if callers get cut off mid-number
     VOICE_ENDPOINTING_MAX_DELAY: float = Field(default=2.5)
     VOICE_USER_AWAY_TIMEOUT:    float = Field(default=12.0)  # seconds of silence before "are you there?"
     VOICE_NOISE_CANCELLATION:   bool  = Field(default=True)  # BVCTelephony on SIP calls (LiveKit Cloud)
-    VOICE_THINKING_SOUND:       bool  = Field(default=True)  # soft typing only while a tool runs
+    # What the caller hears while the agent works out a reply (agent/humanize.py):
+    #   voice    = a short "hmm" / "okay" in the agent's own voice, only when a reply is slow (default)
+    #   keyboard = LiveKit's typing loop on every reply (the old behaviour)
+    #   off      = silence
+    # The old true / false still work: true means voice, false means off.
+    VOICE_THINKING_SOUND:       Literal["voice", "keyboard", "off"] = Field(default="voice")
+    VOICE_PAUSE_FILLER_AFTER_S: float = Field(default=0.8, ge=0.3, le=3.0)  # a reply this slow gets a "hmm"
+    # A soft "mm-hmm" while the caller talks, at the moments LiveKit's turn model predicts a listener would.
+    # browser = browser and test calls only; all = phone calls too (switch on after listening to a few).
+    VOICE_BACKCHANNELS:         Literal["off", "browser", "all"] = Field(default="browser")
+    # Cartesia sonic-3 only: calm and sympathetic after the caller mentions pain or worry, and pace matched to
+    # a slow or fast talker (agent/humanize.ExpressiveVoice). Off until a listening test says it sounds better.
+    VOICE_EXPRESSIVE:           bool  = Field(default=False)
     VOICE_AMBIENT_SOUND:        bool  = Field(default=False)
+    # A call where the event loop stalls this long gets an "audio stalls" count (agent/health.py): the
+    # machine was too busy, so the caller heard gaps. 0 = don't count.
+    VOICE_STALL_WARN_MS:        int   = Field(default=250, ge=0, le=5000)
     TRANSFER_PHONE_NUMBER:      str = Field(default="")  # E.164 staff line for transfer_to_human; empty = off
     TRANSFER_HOURS:             str = Field(default="")  # "09:00-21:00" business-local; empty = any time
     OWNER_NOTIFY_WHATSAPP:      str = Field(default="")  # comma-separated numbers told about new messages
@@ -453,6 +474,10 @@ class Settings(BaseSettings):
     LEGAL_ENTITY_NAME:       str  = Field(default="WEBLAUD LLC")
     PRIVACY_CONTACT_EMAIL:   str  = Field(default="")   # where data-protection requests go (privacy policy, DPA)
     DSR_DEADLINE_DAYS:       int  = Field(default=30)   # GDPR: one month; shown as the due date of each request
+    # Where a call must say it's an AI in its first sentence (core/compliance/ai_disclosure.py). The law's
+    # list is in code and can't be shortened here; this only ADDS places, e.g. "US" if the FCC adopts its
+    # proposed AI-call disclosure rule, or "US-CA" for one state. Comma-separated ISO codes / US-XX.
+    AI_DISCLOSURE_UPFRONT_EXTRA: str = Field(default="")
     # Inbound SMS (Twilio "A message comes in" webhook → POST /telephony/sms/inbound). STOP/START are
     # recorded here; set false when a Twilio Messaging Service with Advanced Opt-Out replies itself.
     SMS_OPTOUT_REPLY:        bool = Field(default=True)
@@ -551,6 +576,10 @@ class Settings(BaseSettings):
     @staticmethod
     def _codes(raw: str) -> frozenset[str]:
         return frozenset(c.strip().upper() for c in raw.split(",") if c.strip())
+
+    @property
+    def ai_disclosure_upfront_extra(self) -> frozenset[str]:
+        return self._codes(self.AI_DISCLOSURE_UPFRONT_EXTRA)
 
     @property
     def sales_blocked_us_states(self) -> frozenset[str]:
@@ -654,6 +683,20 @@ class Settings(BaseSettings):
     def deployment_country(self) -> str:
         """The country whose practices this stack is for ("" = not a regional stack)."""
         return REGION_COUNTRIES.get(self.DEPLOYMENT_REGION.strip(), "")
+
+    @field_validator("VOICE_THINKING_SOUND", mode="before")
+    @classmethod
+    def _thinking_sound(cls, value: object) -> object:
+        """VOICE_THINKING_SOUND used to be a bool (true = the typing loop). true now means the agent's own
+        "hmm", so existing .env files get the new sound without an edit; false is still silence."""
+        if isinstance(value, bool):
+            return "voice" if value else "off"
+        text = str(value or "").strip().lower()
+        if text in ("true", "1", "yes", "on"):
+            return "voice"
+        if text in ("false", "0", "no", ""):
+            return "off"
+        return text
 
     @model_validator(mode="after")
     def _known_tts_fallbacks(self) -> "Settings":

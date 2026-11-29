@@ -207,6 +207,23 @@ It's read-only, never prints a secret, and reports OK / WARN / FAIL for each set
 On the first SIP call, check that the worker log line `SIP participant attributes: [...]` includes
 `sip.phoneNumber` and `sip.trunkPhoneNumber`.
 
+**Before launch:** [docs/LAUNCH_GATE.md](docs/LAUNCH_GATE.md) lists the checks that prove the agent sounds
+like a person: voice picks, speed per region, load, failover, the blind listening test and the pilot.
+
+**Judging how the agent sounds on a laptop.** The full `make dev` stack runs two voice workers and three
+Node dev servers that poll the disk. On a Docker VM with 8 GB that starves the call: the worker misses
+audio frames and the voice stutters or stops for a second. That isn't the agent; a production host doesn't
+do it. So:
+
+- Start only what a call needs: `make voice-dev` (inbound) or `make sales-dev` (sales test calls); without
+  `make`: `npm run stack:voice` / `npm run stack:sales`.
+- Give WSL more memory: in `%UserProfile%\.wslconfig` set `[wsl2]` `memory=10GB`, then `wsl --shutdown`.
+- Keep `LOG_LEVEL=INFO`. DEBUG prints every transcript and slows the call's event loop down.
+- Use headphones for browser calls: on laptop speakers the agent hears its own voice.
+- After a call, the worker logs `Call … had N audio stall(s)` when the machine was too busy, and the call
+  record has `audio_stalls`. Any stall means the stutter came from the machine. Judge the voice on a call
+  with 0 stalls, and make the final judgement on a real phone call.
+
 **Call script.** Before a release, run the 20-call script in
 [PHASE_1_TESTING.md](docs/PHASE_1_TESTING.md#acceptance-checks-task-112c). It covers booking, a
 taken slot, "are you a robot?", transfer in and out of hours, an unknown question, prompt injection,
@@ -220,8 +237,9 @@ uv run python -m scripts.synthetic_call --tenant ten_abc123          # one call;
 uv run python -m scripts.synthetic_call --tenant ten_abc123 --concurrency 20 --ramp 30 --hold 60   # load test
 ```
 
-Targets: response p50 ≤ 1.0 s, p95 ≤ 1.8 s, tool turns ≤ 1.6 s, greeting ≤ 0.7 s. If a change
-misses them, the report's "where the time goes" section shows which stage to tune.
+Launch targets: response p50 ≤ 0.8 s, p95 ≤ 1.4 s, tool turns ≤ 1.3 s, greeting ≤ 0.7 s, measured in the
+region the practices are in (Sydney, London), on phone calls. If a change misses them, the report's "where
+the time goes" section shows which stage to tune.
 
 ### Signup and billing
 

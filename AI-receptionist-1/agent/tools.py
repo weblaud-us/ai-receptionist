@@ -47,13 +47,9 @@ def _make_tool(schema: dict[str, Any]) -> RawFunctionTool:
         # Browser calls only: "what the assistant is doing" for the page (agent/activity.py).
         feed = activity.for_state(state)
         step = await feed.started(name, args)
-        filler = fillers.source_for(name, state)
-        with_filler = getattr(context, "with_filler", None)
-        if filler is not None and with_filler is not None:
-            # Speaks only if the lookup is still running after DELAY_S of silence (plan A2.1).
-            async with with_filler(filler, delay=fillers.DELAY_S, max_steps=1):
-                result = await run_tool(state.tool_context(), name, args)
-        else:
+        # A slow lookup gets its "one sec…" only after DELAY_S of silence (plan A2.1), and no pause
+        # "hmm" is added while any tool runs (agent/humanize.py).
+        async with fillers.while_running(context, name, state):
             result = await run_tool(state.tool_context(), name, args)
         await feed.finished(step, name, args, result)
         if name in _OUTCOMES and _succeeded(result):

@@ -461,18 +461,18 @@ def _topic(text: Any, fallback: str = "how we could help") -> str:
 
 
 def safe_cold_opener(topic: str) -> str:
-    return (f"Hi, this is {{persona}}, an AI assistant calling from {{company}} about {topic}. "
-            f"Am I speaking with the owner or manager of {{business}}? {_OPT_OUT}")
+    return (f"Hi, this is {{persona}} from {{company}}, about {topic}. "
+            f"Have I got the owner or manager of {{business}}? {_OPT_OUT}")
 
 
 def safe_consented_opener(topic: str) -> str:
-    return (f"Hi, this is {{persona}}, an AI assistant from {{company}}. You asked us for a call about {topic} "
+    return (f"Hi, this is {{persona}} from {{company}}. You asked us for a call about {topic} "
             f"for {{business}}. Is now a good time? If you'd rather not hear from us, just say so and I'll take "
             f"you off our list.")
 
 
 def voicemail_text(topic: str) -> str:
-    return (f"Hi, this is {{persona}}, an AI assistant from {{company}}, returning your request for a call about "
+    return (f"Hi, this is {{persona}} from {{company}}, returning your request for a call about "
             f"{topic}. You can reach us on {{callback}}. If you'd prefer no more calls, call that number and tell "
             f"us. Thanks, goodbye.")
 
@@ -502,9 +502,12 @@ def rules(market: str = "AU") -> str:
         "You write sales material for an AI phone agent that makes short outbound business-to-business calls, "
         "and for the emails that follow them.\n"
         "Fixed rules — never break them:\n"
-        "- The agent is an AI and says so. It never claims to be a person.\n"
-        "- Every cold_opener and consented_opener says \"an AI assistant\", names the company as {company}, says "
-        "why it is calling (\"…calling from {company} about …\"), and ends with exactly: \"" + _OPT_OUT + "\"\n"
+        "- The agent is an AI. It says so whenever asked and never claims to be a person. Openers don't say it "
+        "(people stop listening); where a law requires it, the system adds it itself. Never write that it's a "
+        "person, a human or \"not a robot\".\n"
+        "- Every cold_opener and consented_opener sounds like a friendly person calling: it starts \"Hi, this is "
+        "{persona} from {company}\" (or \"Hi, it's {persona} from {company}\"), says why it is calling (\"…about "
+        "…\"), asks one short question, and ends with exactly: \"" + _OPT_OUT + "\"\n"
         "- Placeholders, and only these: openers, first_question, pitch and questions: {persona} {company} "
         "{business} {contact}. Emails: {first_name} {business} {company} {meeting_label} {meeting_url} {when} "
         "{host} {website}. No other curly braces anywhere.\n"
@@ -775,7 +778,8 @@ def clean_roi(raw: Any, current: Mapping[str, Any]) -> Dict[str, Any]:
     data = raw if isinstance(raw, Mapping) else {}
     inputs: List[Dict[str, Any]] = []
     rate_seen = False
-    for item in data.get("inputs") if isinstance(data.get("inputs"), list) else []:
+    raw_inputs = data.get("inputs")
+    for item in raw_inputs if isinstance(raw_inputs, list) else []:
         if not isinstance(item, Mapping):
             continue
         question, label = clean_text(item.get("question"), "roi.question"), clean_text(item.get("label"), "roi.label")
@@ -790,13 +794,14 @@ def clean_roi(raw: Any, current: Mapping[str, Any]) -> Dict[str, Any]:
             biggest = 1_000_000.0
         inputs.append({"question": question, "label": label, "per": per, "max": biggest})
     factors: List[Dict[str, Any]] = []
-    for item in data.get("factors") if isinstance(data.get("factors"), list) else []:
+    raw_factors = data.get("factors")
+    for item in raw_factors if isinstance(raw_factors, list) else []:
         if not isinstance(item, Mapping):
             continue
         label = clean_text(item.get("label"), "roi.factor")
         percent = bool(item.get("percent"))
         try:
-            value = float(item.get("value"))
+            value = float(item.get("value", ""))
         except (TypeError, ValueError):
             continue
         if len(label) < 2 or not (0 < value <= (100 if percent else 1_000_000_000)):
@@ -911,10 +916,11 @@ async def assist(db: Any, req: AssistRequest, *, llm: Optional[Llm] = None, now:
                     + "\n".join(f"{i + 1}. {_fence(str(x.get('question') or ''))}" for i, x in enumerate(old_inputs)))
             raw, usd = await _ask(db, "assist", messages(task, 'Reply with JSON {"questions": [str], "notes": str}.'),
                                   max_tokens=500, llm=llm, now=now)
-            listed = raw.get("questions") if isinstance(raw.get("questions"), list) else []
+            got = raw.get("questions")
+            questions: List[Any] = got if isinstance(got, list) else []
             reworded = []
             for i, x in enumerate(old_inputs):
-                q = clean_text(listed[i], "roi.question") if i < len(listed) else ""
+                q = clean_text(questions[i], "roi.question") if i < len(questions) else ""
                 reworded.append({**x, "question": q if len(q) >= 5 else x.get("question")})
             patch = {"roi": {**current_roi, "inputs": reworded}}
         else:
@@ -952,20 +958,22 @@ async def assist(db: Any, req: AssistRequest, *, llm: Optional[Llm] = None, now:
         if not is_consented and target is None:
             raise AiError("Pick the script to suggest openers for.", 422)
         field = "consented_opener" if is_consented else "variant.cold_opener"
-        current = str(offer.get("consented_opener") or "") if is_consented else str(target["cold_opener"] if target else "")
+        current_opener = (str(offer.get("consented_opener") or "") if is_consented
+                          else str(target["cold_opener"] if target else ""))
         others = [] if is_consented else [str(v.get("cold_opener") or "") for v in variants if v is not target]
         who = ("people who asked us to call them: say they asked for the call" if is_consented
                else f"a cold call, for the script \"{_fence(str(target['label'] if target else ''))}\"")
-        task = (f"Suggest {OPENER_OPTIONS} openers for {who}. Each starts \"Hi, this is {{persona}}, an AI assistant\", "
+        task = (f"Suggest {OPENER_OPTIONS} openers for {who}. Each starts \"Hi, this is {{persona}} from {{company}}\" "
+                "or \"Hi, it's {persona} from {company}\", sounds like a relaxed person rather than a script, "
                 "takes a clearly different angle (a problem they probably have, a moment in their day, or what they "
                 "get), and follows the opener rules exactly. None may repeat the current opener"
                 + (" or another script's opener" if any(others) else "") + ".\n"
-                f"Current opener: \"{_fence(current)}\""
+                f"Current opener: \"{_fence(current_opener)}\""
                 + "".join(f"\nAnother script's opener: \"{_fence(o)}\"" for o in others if o))
         raw, usd = await _ask(db, "assist", messages(task, 'Reply with JSON {"options": [{"angle": str (two to four '
                                                            'words), "opener": str}], "notes": str}.'),
                               max_tokens=900, temperature=0.7, llm=llm, now=now)
-        taken = {_same_words(current), *(_same_words(o) for o in others)}
+        taken = {_same_words(current_opener), *(_same_words(o) for o in others)}
         listed = raw.get("options")
         for item in listed if isinstance(listed, list) else []:
             if not isinstance(item, Mapping):

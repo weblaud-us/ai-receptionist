@@ -325,7 +325,7 @@ export function OfferForm({ id, data, start, onClose, onCreated, onReload, onCre
                       options={(Object.keys(BRAND_LABEL) as OfferSettings['brand'][]).map((k) => ({ value: k, label: BRAND_LABEL[k] }))} />
                   </F>
                   <F label="Company the agent calls for" path="company_name" hint="Your company: the one making the call, not the business being called. Said in every opener, e.g. “…calling from WebLaud”." ai={aiFields.has('company_name')}><Input id={fieldId('company_name')} value={form.company_name} onChange={(e) => set({ company_name: e.target.value })} /></F>
-                  <F label="Agent's name" path="persona_name" hint="The name the AI introduces itself with, e.g. “Hi, this is Lisa, an AI assistant…”. A first name works best."><Input id={fieldId('persona_name')} value={form.persona_name} onChange={(e) => set({ persona_name: e.target.value })} /></F>
+                  <F label="Agent's name" path="persona_name" hint="The name the AI introduces itself with, e.g. “Hi, this is Lisa from WebLaud…”. A first name works best."><Input id={fieldId('persona_name')} value={form.persona_name} onChange={(e) => set({ persona_name: e.target.value })} /></F>
                   <F label="Website" path="website" className="sm:col-span-2" hint="Your own website, not the website of the business you’re calling. The AI reads it to draft the offer and find proof points, and it fills {website} in your emails. Each lead’s website goes on the lead instead."><Input id={fieldId('website')} value={form.website} placeholder="weblaud.com" onChange={(e) => set({ website: e.target.value })} /></F>
                 </div>
                 <F label="What you sell" path="what_we_sell" hint="Two or three plain sentences about your product or service, e.g. “We build AI phone agents that answer and book calls for dental practices.” The agent explains it in its own words." ai={aiFields.has('what_we_sell')}
@@ -382,7 +382,7 @@ export function OfferForm({ id, data, start, onClose, onCreated, onReload, onCre
               <TabsContent value="scripts" className="space-y-3">
                 <div className="flex items-start gap-2">
                   <p className="flex-1 text-sm text-muted-foreground">
-                    The opener is spoken word for word: it must say it's an AI, name {form.company_name || 'the company'} and offer a way to opt out. Placeholders: <code>{'{persona}'}</code> <code>{'{company}'}</code> <code>{'{business}'}</code> <code>{'{contact}'}</code>. A campaign can split leads between two scripts.
+                    The opener is spoken word for word: it must name {form.company_name || 'the company'} and offer a way to opt out, and it never claims to be a person. It doesn't need to say it's an AI: the agent says so whenever someone asks, and adds “I'm an AI assistant.” up front where the law requires it (EU/EEA, UAE, Colorado). Placeholders: <code>{'{persona}'}</code> <code>{'{company}'}</code> <code>{'{business}'}</code> <code>{'{contact}'}</code>. A campaign can split leads between two scripts.
                   </p>
                   {form.variants.length < 4 && assist([{ label: 'Write another script to A/B test', section: 'variant' }])}
                 </div>
@@ -429,10 +429,10 @@ export function OfferForm({ id, data, start, onClose, onCreated, onReload, onCre
                   <Textarea id={fieldId('consented_opener')} rows={3} value={form.consented_opener} onChange={(e) => set({ consented_opener: e.target.value })} />
                 </F>
                 <F label="Opener when they asked us to call back" path="callback_opener"
-                  hint="Optional. Said word for word on a call they asked for, e.g. “Hi, it's {persona}, the AI assistant from {company}, calling back as arranged. Is now still a good time? If you'd rather we didn't call, just say so and I'll take you off our list.” Same rules as every opener. Empty = the usual opener.">
+                  hint="Optional. Said word for word on a call they asked for, e.g. “Hi, it's {persona} from {company}, calling back as arranged. Is now still a good time? If you'd rather we didn't call, just say so and I'll take you off our list.” Same rules as every opener. Empty = the usual opener.">
                   <Textarea id={fieldId('callback_opener')} rows={3} value={form.callback_opener ?? ''} onChange={(e) => set({ callback_opener: e.target.value })} />
                 </F>
-                <F label="Voicemail (consented campaigns only)" path="voicemail" hint="Must say it's an AI, name the company and include {callback}." ai={aiFields.has('voicemail')}>
+                <F label="Voicemail (consented campaigns only)" path="voicemail" hint="Must name the company and include {callback}. Only people who agreed to calls in an AI voice get one; where the law requires it, “I'm an AI assistant.” is added." ai={aiFields.has('voicemail')}>
                   <Textarea id={fieldId('voicemail')} rows={3} value={form.voicemail} onChange={(e) => set({ voicemail: e.target.value })} />
                 </F>
                 <F label="Consent wording next to the “call me” checkbox" path="consent_text" hint="People who agree to this can be called about this offer's company only. Have counsel check it." ai={aiFields.has('consent_text')}>

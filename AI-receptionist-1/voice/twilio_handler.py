@@ -617,11 +617,9 @@ async def outbound_call(req: OutboundCallRequest, _auth=Depends(_require_admin_k
     if not settings.TWILIO_ACCOUNT_SID or not settings.TWILIO_PHONE_NUMBER:
         raise HTTPException(400, "Twilio settings missing")
     profile = get_hotel_profile()
-    # ⚖ AI disclosure: an automated voice must say it is one, even on a one-way message.
-    disclosure = (
-        f"Hello, this is {profile['receptionist_name']}, the virtual assistant for {profile['name']}. "
-    )
-    msg = disclosure + (req.message.strip() or "Please let us know how we can assist you.")
+    # Who is calling, first (owner's decision, 2026-11-29: no "I'm an AI" intro on any call).
+    intro = f"Hello, this is {profile['receptionist_name']} from {profile['name']}. "
+    msg = intro + (req.message.strip() or "Please let us know how we can assist you.")
     result = await make_outbound_call(to_phone=req.to_phone.strip(), message=msg)
     if not result.get("success"):
         raise HTTPException(500, result.get("error"))

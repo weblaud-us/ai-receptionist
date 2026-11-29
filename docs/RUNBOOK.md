@@ -55,6 +55,27 @@ Useful everywhere: `dc ps` · `dc logs --since 15m api-a worker-a jobs` · `curl
 
 Settings changes in `/etc/receptionist/$E.env` take effect with `deploy/deploy.sh <current tag> $E`.
 
+## The voice stutters, or the agent claimed to be a person
+
+*Notice:* `AudioStalls`, `HonestyGuardHit`, `ResponseLatencyOverLaunchTarget`, or the platform app's
+**Voice quality** page.
+
+1. **Audio stalls** mean a call's event loop froze, so no audio went out. The worker logs
+   `Call … had N audio stall(s), the longest … ms (the machine was overloaded | slow work on the agent's
+   event loop)`, and the call record has `audio_stalls` and `audio_stalls_starved`.
+   - Overloaded (most stalls starved): the host is short of CPU or memory. Check `docker stats`, then add
+     capacity or lower `LIVEKIT_LOAD_THRESHOLD` so a busy worker refuses calls. On a laptop, use
+     `make voice-dev` (TESTING.md).
+   - Our own slow code (stalls not starved): the warning's stack sample says where. Move that work off the
+     call's event loop.
+2. **Honesty guard hit** means the model said "I'm a real person" or "I'm not an AI" and the guard replaced
+   it. The owner's rule is that the agent says it's an AI whenever asked. Find the call (Voice quality → the
+   practice; transcript review), and check what changed: the model (`VOICE_LLM_MODEL`), the prompt, or a
+   practice's custom instructions. Run the evals (`RUN_EVALS=1 … pytest tests/evals`). The guard keeps
+   callers safe meanwhile, but don't leave it firing.
+3. **Over the launch target**: as for a latency spike above, and check that the worker is in the same region
+   as its LiveKit Cloud project.
+
 ## A provider is down
 
 *Notice:* `ProviderErrorRateHigh`, `FallbackProviderInUse`, provider status page.

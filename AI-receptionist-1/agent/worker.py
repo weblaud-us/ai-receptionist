@@ -31,7 +31,7 @@ import os
 from typing import Any, Optional
 
 from config import settings
-from core.log import call_id_var, configure_logging, set_tenant
+from core.log import call_id_var, configure_logging, job_process_logging, set_tenant, single_handler_for_livekit
 from core.observability import init_sentry
 
 configure_logging(settings.LOG_LEVEL, settings.LOG_FORMAT)
@@ -40,25 +40,23 @@ init_sentry("agent")
 from livekit import rtc  # noqa: E402
 from livekit.agents import (  # noqa: E402
     AgentServer,
-    AudioConfig,
-    BackgroundAudioPlayer,
-    BuiltinAudioClip,
     JobContext,
     JobProcess,
     cli,
     room_io,
 )
 from livekit.agents.worker import ServerEnvOption  # noqa: E402
-from livekit.plugins import noise_cancellation, silero  # noqa: E402
+from livekit.plugins import silero  # noqa: E402
 
+from agent import humanize  # noqa: E402
 from agent.db import ensure_db  # noqa: E402
-from agent.health import attach_provider_health  # noqa: E402
+from agent.health import attach_provider_health, attach_stall_counter  # noqa: E402
 from agent.persistence import CallRecorder, load_contact, record_contact_call  # noqa: E402
 from agent.profile import VoiceProfile, resolve_profile, unassigned_profile  # noqa: E402
 from agent.receptionist import (  # noqa: E402
     BusyLineAgent, DtmfWatcher, ReceptionistAgent, ServiceUnavailableAgent, SilenceWatcher, UnassignedNumberAgent,
 )
-from agent.session_factory import build_session, endpointing  # noqa: E402
+from agent.session_factory import build_session, endpointing, noise_filter  # noqa: E402
 from agent.state import CallState  # noqa: E402
 from agent.telemetry import attach_telemetry  # noqa: E402
 from agent.turn_tuning import attach_turn_tuning  # noqa: E402
@@ -78,6 +76,7 @@ TENANT_RESOLVE_TIMEOUT_S = 3.0
 
 def prewarm(proc: JobProcess) -> None:
     """Once per worker process, before any job: load heavy models here, never per call."""
+    job_process_logging()                     # each line printed once, here, with its call id
     _export_livekit_credentials()
     proc.userdata["vad"] = silero.VAD.load()
 
@@ -171,20 +170,10 @@ async def _load_history(agent: ReceptionistAgent, state: CallState) -> None:
         logger.debug("Caller history unavailable", exc_info=True)
 
 
-async def _start_background_audio(ctx: JobContext, session: Any, profile: VoiceProfile) -> None:
-    ambience = profile.tenant.agent.ambience or settings.VOICE_AMBIENT_SOUND
-    if not (settings.VOICE_THINKING_SOUND or ambience):
-        return
-    player = BackgroundAudioPlayer(
-        thinking_sound=[AudioConfig(BuiltinAudioClip.KEYBOARD_TYPING, volume=0.5),
-                        AudioConfig(BuiltinAudioClip.KEYBOARD_TYPING2, volume=0.4)]
-        if settings.VOICE_THINKING_SOUND else None,
-        ambient_sound=AudioConfig(BuiltinAudioClip.OFFICE_AMBIENCE, volume=0.15) if ambience else None,
-    )
-    try:
-        await player.start(room=ctx.room, agent_session=session)
-    except Exception:
-        logger.warning("Background audio unavailable", exc_info=True)
+async def _start_background_audio(ctx: JobContext, session: Any, state: CallState) -> None:
+    """The agent's "hmm" / "mm-hmm" (agent/humanize.py), and the office ambience if the business wants it."""
+    ambience = state.profile.tenant.agent.ambience or settings.VOICE_AMBIENT_SOUND
+    await humanize.start(ctx.room, session, state, ambience=ambience)
 
 
 def _alert_unassigned(caller: dict[str, Any], room: str) -> None:
@@ -225,12 +214,7 @@ async def _run_unavailable(ctx: JobContext, state: CallState, gate: str) -> None
                         room_options=room_io.RoomOptions(delete_room_on_close=True))
 
 
-def _noise_filter(channel: str) -> Any:
-    """LiveKit Cloud background-voice cancellation: the telephony model for 8 kHz SIP audio, the
-    full-band one for browser calls (the landing-page demo is often a laptop in an open office)."""
-    if not settings.VOICE_NOISE_CANCELLATION:
-        return None
-    return noise_cancellation.BVCTelephony() if channel == "phone" else noise_cancellation.BVC()
+_noise_filter = noise_filter          # moved to agent/session_factory.py (the sales agent uses it too)
 
 
 def _tag_sentry(state: CallState) -> None:
@@ -288,6 +272,7 @@ async def entrypoint(ctx: JobContext) -> None:
     attach_telemetry(session, state)
     attach_turn_tuning(session, endpointing(profile))   # longer pauses while digits are read out
     attach_provider_health(session, state)
+    stop_counting_stalls = attach_stall_counter(state, settings.VOICE_STALL_WARN_MS)
     recorder = CallRecorder(state)
     recorder.attach(session)
     SilenceWatcher(session, state)
@@ -303,6 +288,7 @@ async def entrypoint(ctx: JobContext) -> None:
     async def _on_shutdown(reason: str) -> None:
         for handle in demo_timers:
             handle.cancel()
+        stop_counting_stalls()
         await concurrency.release(profile.business_id, state.call_id)
         await recorder.finish(reason)
     ctx.add_shutdown_callback(_on_shutdown)
@@ -311,7 +297,7 @@ async def entrypoint(ctx: JobContext) -> None:
         agent=agent,
         room=ctx.room,
         room_options=room_io.RoomOptions(
-            audio_input=room_io.AudioInputOptions(noise_cancellation=_noise_filter(state.channel)),
+            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter(state.channel)),
             delete_room_on_close=True,        # caller hangs up → room (and job) closes
         ),
     )
@@ -322,7 +308,7 @@ async def entrypoint(ctx: JobContext) -> None:
     # While the greeting plays: fetch this week's diary so "when can I come in?" doesn't wait on the PMS.
     asyncio.create_task(prefetch_availability(state.tool_context().repos(), profile.tenant))
     asyncio.create_task(record_contact_call(state))
-    asyncio.create_task(_start_background_audio(ctx, session, profile))
+    asyncio.create_task(_start_background_audio(ctx, session, state))
 
 
 def main() -> None:
@@ -336,6 +322,7 @@ def main() -> None:
                 f" → {settings.VOICE_LLM_FALLBACK_MODEL}" if settings.ANTHROPIC_API_KEY else "",
                 settings.VOICE_STT_PROVIDER, settings.VOICE_TTS_PROVIDER, settings.LIVEKIT_DRAIN_TIMEOUT,
                 "on" if settings.redis_enabled else "off (no per-business call limit)")
+    single_handler_for_livekit(settings.LOG_LEVEL)
     cli.run_app(server)
 
 

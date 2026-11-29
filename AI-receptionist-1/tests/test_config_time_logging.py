@@ -93,10 +93,11 @@ def test_phone_helpers():
 
 # ── 0.8 AI disclosure ───────────────────────────────────
 
-def test_greetings_disclose_ai():
+def test_the_voice_greeting_sounds_like_a_person_and_chat_still_says_assistant():
+    # Owner's decision (2026-11-29): no "I'm an AI" intro on a call; it's said whenever asked. WhatsApp unchanged.
     from ai.prompts import GREETING_VOICE, GREETING_WHATSAPP
 
-    assert "virtual assistant" in GREETING_VOICE
+    assert "virtual assistant" not in GREETING_VOICE and "{receptionist_name}" in GREETING_VOICE
     assert "virtual assistant" in GREETING_WHATSAPP
 
 

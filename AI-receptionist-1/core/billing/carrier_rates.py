@@ -185,7 +185,8 @@ def classify(number: str) -> Tuple[str, str, str]:
 def _main_country(e164: str) -> str:
     """The main country of the number's calling code (+44 → GB, +1 → US), whose price list covers it."""
     try:
-        return phonenumbers.region_code_for_country_code(phonenumbers.parse(e164, None).country_code) or ""
+        code = phonenumbers.parse(e164, None).country_code
+        return (phonenumbers.region_code_for_country_code(code) or "") if code else ""
     except Exception:
         return ""
 

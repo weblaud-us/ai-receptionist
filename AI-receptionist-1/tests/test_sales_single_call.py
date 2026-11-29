@@ -210,8 +210,22 @@ async def test_a_new_business_is_read_once_filled_in_and_reviewed(offers_ready, 
     assert {"contact_name", "vertical", "email"} <= set(out["ai_filled"])
     rv = out["review"]
     assert rv["mode"] == "ai_cold_b2b_us" and rv["from_number"] == CALLER_ID and rv["can_call"], rv["checks"]
-    assert "Harbour Dental Studio" in rv["opener"] and "AI" in rv["opener"]
+    # A US business: the opener sounds like a person; the agent says it's an AI when asked (owner, 2026-11-29).
+    assert "Harbour Dental Studio" in rv["opener"] and "AI assistant" not in rv["opener"]
+    said = next(c for c in rv["checks"] if c["id"] == "ai_disclosure")
+    assert said["status"] == "pass" and "Whenever they ask" in said["detail"]
     assert await db.audit_log.count_documents({}) == 0                   # the router audits, not the core
+
+
+async def test_where_the_law_requires_it_the_reviewed_opener_says_its_an_ai(offers_ready):
+    db = offers_ready
+    out = await single_call.prepare(db, business={"phone": "+49 30 901820", "country": "DE"}, by="usr_1", now=NOW)
+    rv = out["review"]
+    if not rv.get("mode"):
+        pytest.skip("no AI call type for this number in this configuration")
+    assert "I'm an AI assistant." in rv["opener"]
+    said = next(c for c in rv["checks"] if c["id"] == "ai_disclosure")
+    assert said["status"] == "pass" and "EU AI Act" in said["detail"] and not said.get("override")
 
 
 async def test_an_existing_number_is_the_existing_lead_and_customers_and_dnc_are_refused(offers_ready):

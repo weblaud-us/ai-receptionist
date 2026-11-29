@@ -8,9 +8,10 @@ Create (or refresh) the two fictional demo practices the landing page's "Talk to
 
 They match the landing page's sample practices (landing-page/src/data/regions.ts → practice, and the sample
 calls in scenarios.ts): same names, phone numbers, dentists and funding. Each is open around the
-clock (a visitor can book at 11 pm), has the dental template's services and FAQs, no practice system,
-no alerts, and a concurrent-call cap that keeps the demo's cost bounded. Run it again to reset their
-settings; bookings and contacts are cleared automatically (WEB_DEMO_DIARY_RETENTION_HOURS).
+clock (a visitor can book at 11 pm), has the dental template's services (with fictional fees, so a fee
+question gets an answer) and FAQs, no practice system, no alerts, and a concurrent-call cap that keeps
+the demo's cost bounded. Run it again to reset their settings; bookings and contacts are cleared
+automatically (WEB_DEMO_DIARY_RETENTION_HOURS).
 
 Then set in .env and restart the API and worker:
     WEB_DEMO_ENABLED=true
@@ -42,6 +43,18 @@ DEMOS: List[Dict[str, Any]] = [
 ]
 
 ALWAYS_OPEN = [{"dow": d, "open": "00:00", "close": "24:00"} for d in range(7)]
+
+# Fictional fees for the template treatments, so "How much is a clean?" (a suggestion chip on the landing
+# page) gets an answer instead of a booking. The consultation fees match landing-page/src/data/regions.ts
+# (consultFee) and the sample calls in scenarios.ts. (amount in cents, what the assistant may say)
+DEMO_PRICES: Dict[str, Dict[str, tuple[int, str]]] = {
+    "AU": {"New patient examination": (9500, "$95"), "Check-up and clean": (22000, "from $220"),
+           "Emergency appointment": (12000, "from $120"), "Implant consultation": (9500, "$95"),
+           "Invisalign consultation": (0, "free"), "Cosmetic consultation": (9500, "$95")},
+    "GB": {"New patient examination": (7500, "£75"), "Check-up and clean": (9500, "from £95"),
+           "Emergency appointment": (8500, "from £85"), "Implant consultation": (7500, "£75"),
+           "Invisalign consultation": (0, "free"), "Cosmetic consultation": (7500, "£75")},
+}
 DEMO_NOTE = ("This is a live demo of an AI receptionist for dental practices, and the practice is fictional. "
              "Treat the caller as a patient, but if they ask what you are or how you work, say you're the demo "
              "of an AI receptionist that answers a practice's phone, books into its diary and takes messages.")
@@ -91,6 +104,9 @@ async def seed(db: Any, *, max_concurrent: int = 5) -> List[str]:
             if not await repos.resources.find_one({"name": name}):
                 await repos.resources.insert_one({"_id": new_id("res"), "name": name, "kind": "staff", "hours": None,
                                                   "capacity": 1, "active": True, "sort": i, "updated_at": utcnow()})
+        for name, (amount, display) in DEMO_PRICES[demo["country"]].items():   # every run: the fees stay set
+            await repos.services.update_one({"name": name}, {"$set": {
+                "price": {"amount": amount, "currency": demo["currency"], "display": display}, "updated_at": utcnow()}})
         done.append(demo["tenant_id"])
     invalidate()
     return done

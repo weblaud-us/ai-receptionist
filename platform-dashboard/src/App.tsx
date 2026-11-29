@@ -11,6 +11,7 @@ const Businesses = lazy(() => import('@/pages/Businesses'))
 const BusinessDetail = lazy(() => import('@/pages/BusinessDetail'))
 const NewBusiness = lazy(() => import('@/pages/NewBusiness'))
 const Economics = lazy(() => import('@/pages/Economics'))
+const VoiceQuality = lazy(() => import('@/pages/VoiceQuality'))
 const Dialer = lazy(() => import('@/pages/Dialer'))
 const Pilots = lazy(() => import('@/pages/Pilots'))
 const Reviews = lazy(() => import('@/pages/Reviews'))
@@ -54,6 +55,7 @@ export default function App() {
           <Route path="businesses/new" element={<NewBusiness />} />
           <Route path="businesses/:id" element={<BusinessDetail />} />
           <Route path="economics" element={<Economics />} />
+          <Route path="voice-quality" element={<VoiceQuality />} />
           <Route path="dialer" element={<Dialer />} />
           <Route path="demo-leads" element={<DemoLeads />} />
           <Route path="pilots" element={<Pilots />} />

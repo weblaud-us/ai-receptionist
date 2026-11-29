@@ -23,7 +23,8 @@ common questions and takes messages. Your job is the part that needs a person.
 
 ## Good to know
 
-- Callers always hear that they're talking to a virtual assistant.
+- If a caller asks whether they're talking to a person, the assistant says it's the practice's AI
+  assistant and offers to get someone from the team. It never pretends to be a person.
 - If a caller asks for a person, the assistant transfers the call during the hours your practice has
   set, and takes a message outside them.
 - **Help → Take the tour** shows you around again at any time.

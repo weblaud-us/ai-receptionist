@@ -4,7 +4,8 @@ for patients the WhatsApp reminder couldn't reach (or for every appointment, if 
 
     tenant jobs tick → run_due(tenant)              who to call now, claimed one by one
                      → dispatch()                   the receptionist worker joins room confirm-<id>-<n>
-    agent/confirm.py → dials the patient from the practice's own number, AI disclosed first,
+    agent/confirm.py → dials the patient from the practice's own number (says it's the practice's AI
+                       assistant when asked, and up front where the law requires),
                        confirm / move (date of birth checked) / cancel → record_outcome()
 
 These are service calls about the patient's own booking, never marketing. Rules that don't depend on
@@ -171,11 +172,18 @@ async def record_outcome(tenant_id: str, appointment_id: str, status: str, *, ca
                                                           "confirmation.call_id": call_id}})
 
 
-def opener(*, agent_name: str, business: str, patient_first_name: str, when: str) -> str:
-    """First sentence: who is calling, that it's an AI, and the question. No treatment named."""
+def opener(*, agent_name: str, business: str, patient_first_name: str, when: str, disclose: bool = False) -> str:
+    """First sentence: who is calling and the question. No treatment named. It says it's an AI up front
+    only where the law requires (`disclose`, core/compliance/ai_disclosure.py); otherwise when asked."""
     who = f"{patient_first_name}'s" if patient_first_name else "an"
-    return (f"Hi, this is {agent_name}, the AI assistant at {business}. I'm calling about {who} appointment "
+    text = (f"Hi, this is {agent_name} from {business}. I'm calling about {who} appointment "
             f"{when}. Can you still make it?")
+    if disclose:
+        from core.compliance.ai_disclosure import UPFRONT_SENTENCE
+        from core.tenancy.models import add_disclosure
+
+        text = add_disclosure(text, UPFRONT_SENTENCE)
+    return text
 
 
 def voicemail(*, business: str, phone: str) -> str:
@@ -192,7 +200,13 @@ def first_name(name: str) -> str:
 def instructions(*, business: str, when: str) -> str:
     return f"""# This call
 You are calling a patient of {business} the day before their appointment ({when}); they did not call you.
-You already said who you are, that you're the practice's AI assistant, and asked if they can make it.
+You already said who you are and asked if they can make it. Don't repeat it.
+- You're the practice's AI assistant. You don't need to say so, but if they ask whether you're a person,
+  a robot or an AI, say yes, you're the practice's AI assistant, in one easy sentence ("I am, yes, I'm the
+  practice's AI assistant. I can confirm or move your appointment, or get the team to call you."), then
+  carry on. Never say or suggest you're a person.
+- Sound like the practice's friendly receptionist: short, warm, natural. A quick "Lovely" or "No worries"
+  is fine; don't read out lists.
 - If they confirm, call confirm_appointment, thank them briefly and say goodbye.
 - If they want another time, use check_availability, then reschedule_appointment (ask the patient's full
   name and date of birth first).

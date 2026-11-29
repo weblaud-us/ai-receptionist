@@ -16,7 +16,7 @@ import logging
 import math
 
 from config import settings
-from core.log import configure_logging
+from core.log import configure_logging, job_process_logging, single_handler_for_livekit
 from core.observability import init_sentry
 
 configure_logging(settings.LOG_LEVEL, settings.LOG_FORMAT)
@@ -33,6 +33,7 @@ logger = logging.getLogger("agent.sales_worker")
 
 
 def prewarm(proc: JobProcess) -> None:
+    job_process_logging()                     # each line printed once, here, with its call id
     proc.userdata["vad"] = silero.VAD.load()
 
 
@@ -60,6 +61,7 @@ def main() -> None:
     problems = dialer.readiness()
     logger.info("Sales agent '%s' (env=%s, dialer %s)", settings.SALES_AGENT_NAME, settings.APP_ENV,
                 "ready" if not problems else "NOT ready: " + " ".join(problems))
+    single_handler_for_livekit(settings.LOG_LEVEL)
     cli.run_app(server)
 
 

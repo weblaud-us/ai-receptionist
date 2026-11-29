@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ExternalLink, Loader2, PhoneCall, Save } from 'lucide-react'
@@ -53,6 +54,40 @@ const instructionsExample = (dental: boolean) =>
   dental
     ? "Always offer our new-patient check-up special. Dr Lee doesn't do extractions on Fridays."
     : 'Always mention our loyalty card. Never book new customers on Saturday mornings.'
+
+type Pronunciation = { word: string; say: string }
+const MAX_PRONUNCIATIONS = 50
+const toSayText = (list?: Pronunciation[]) => (list ?? []).map((p) => `${p.word} = ${p.say}`).join('\n')
+const fromSayText = (text: string): Pronunciation[] =>
+  text.split('\n')
+    .map((line) => {
+      const i = line.indexOf('=')
+      return i < 0 ? null : { word: line.slice(0, i).trim(), say: line.slice(i + 1).trim() }
+    })
+    .filter((p): p is Pronunciation => !!p && !!p.word && !!p.say)
+    .slice(0, MAX_PRONUNCIATIONS)
+
+/** "Say it like this": one `word = how to say it` per line. Only changes how the voice sounds. */
+function PronunciationsField({ value, onChange }: { value?: Pronunciation[]; onChange: (v: Pronunciation[]) => void }) {
+  const [text, setText] = useState(() => toSayText(value))
+  const sent = useRef(JSON.stringify(value ?? []))
+  useEffect(() => {                     // a reset or a save from elsewhere: show it (our own edits don't re-render)
+    const v = JSON.stringify(value ?? [])
+    if (v !== sent.current) { sent.current = v; setText(toSayText(value)) }
+  }, [value])
+  return (
+    <Field label="Say it like this"
+      hint="Names, suburbs or treatments the voice says wrong, one per line: word = how to say it. Only changes how it sounds.">
+      <Textarea rows={3} value={text} placeholder={'Mosman = Moz-man\nOkafor = Oh-KAH-for'}
+        onChange={(e) => {
+          setText(e.target.value)
+          const list = fromSayText(e.target.value)
+          sent.current = JSON.stringify(list)
+          onChange(list)
+        }} />
+    </Field>
+  )
+}
 
 /** Starts a test call in a new tab. Shared with onboarding. */
 export function TestCallButton({ label = 'Call your assistant now' }: { label?: string }) {
@@ -138,7 +173,7 @@ export default function Assistant() {
                   country={ctx.tenant.country} />
               </Field>
             </div>
-            <Field label="Greeting" hint="Leave empty for the standard greeting. Callers must hear that they're talking to a virtual assistant — that's the law in many places.">
+            <Field label="Greeting" hint="Leave empty for the standard greeting. Your assistant tells callers it's an AI whenever they ask, and never pretends to be a person.">
               <Textarea rows={2} value={a.greeting} placeholder={ctx.greeting} onChange={(e) => setAgent({ greeting: e.target.value })} />
             </Field>
             {dental && (
@@ -149,8 +184,9 @@ export default function Assistant() {
                   onBlur={() => setAgent({ stt_keyterms: (a.stt_keyterms ?? []).map((w) => w.trim()).filter(Boolean) })} />
               </Field>
             )}
-            {a.greeting && !/\b(virtual|digital|automated|artificial|AI|bot|robot)\b/i.test(a.greeting) && (
-              <p className="text-xs text-amber-700 dark:text-amber-400">⚠ Your greeting doesn't say it's an AI, so we'll add "This is {a.name || 'your assistant'}, a virtual assistant" after the first sentence. Save to hear the result below.</p>
+            <PronunciationsField value={a.pronunciations} onChange={(pronunciations) => setAgent({ pronunciations })} />
+            {ctx.ai_upfront && a.greeting && !/\b(virtual|digital|automated|artificial|AI|bot|robot)\b/i.test(a.greeting) && (
+              <p className="text-xs text-amber-700 dark:text-amber-400">⚠ The law where your practice is requires callers to hear it's an AI, so we'll add "This is {a.name || 'your assistant'}, a virtual assistant" after the first sentence. Save to hear the result below.</p>
             )}
             <Field label="Patience">
               <SimpleSelect value={String(a.endpointing.max_delay <= 1.8 ? 1.5 : a.endpointing.max_delay >= 3.2 ? 3.5 : 2.5)}

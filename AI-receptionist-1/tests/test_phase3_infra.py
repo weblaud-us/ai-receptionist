@@ -298,6 +298,16 @@ def test_call_stats_counts_outcomes_latency_and_provider_health():
     assert "receptionist_jobs_dead 2.0" in text
 
 
+def test_call_stats_count_audio_stalls_honesty_hits_and_ai_questions():
+    stats = metrics.call_stats([
+        _call(audio_stalls=3, ai_asked=2), _call(audio_stalls=1, honesty_guard_hits=1), _call(),
+    ], now=NOW)
+    assert (stats["audio_stalls"], stats["stall_calls"], stats["honesty_hits"], stats["asked_if_ai"]) == (4, 2, 1, 1)
+    text = metrics.render_call_metrics(stats, active=0, deps={"mongo": True}, dead_jobs=0).decode()
+    assert "receptionist_audio_stalls_last_hour 4.0" in text and "receptionist_calls_with_stalls_last_hour 2.0" in text
+    assert "receptionist_honesty_guard_hits_last_hour 1.0" in text and "receptionist_calls_asked_if_ai_last_hour 1.0" in text
+
+
 def test_metrics_endpoint_needs_the_token_outside_development(client, monkeypatch):
     monkeypatch.setattr(settings, "METRICS_TOKEN", "m" * 32)
     assert client.get("/metrics").status_code == 404

@@ -16,7 +16,9 @@ you do need to know why a call didn't happen, and never work around one.
 
 ## On every call
 
-- The AI says it's an AI, at the start.
+- The AI says it's an AI whenever someone asks, and never claims to be a person. Its opener doesn't say
+  it (people stop listening), except where the law requires it up front (EU/EEA, UAE, Colorado): there
+  it adds "I'm an AI assistant." after its first sentence, and the call review shows that.
 - If someone asks not to be called again, the AI adds them to the do-not-call list. If you're on the
   call, do it yourself straight away.
 - If someone asks for a person, take over (see [live calls](live-calls.md)) or arrange a callback.

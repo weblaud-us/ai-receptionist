@@ -181,3 +181,53 @@ def configure_logging(level: str = "INFO", fmt: str = "text") -> None:
 
     for name in _NOISY:
         logging.getLogger(name).setLevel(logging.WARNING)
+
+
+# ── LiveKit workers: one copy of each line ───────────────────────────────────
+# livekit-agents adds a second stdout handler to the root logger when its CLI starts
+# (cli/log.py setup_logging), and each job process forwards its records to the worker process, which
+# prints them again. Every line of a call came out three times, which on a busy machine is three
+# writes per line on the call's event loop. These keep our handler (redacted, with call context) as
+# the only one that prints. Both are best effort: if LiveKit's internals move, logging just stays as it was.
+
+def single_handler_for_livekit(level: str = "INFO") -> None:
+    """Worker process, before cli.run_app: LiveKit sets its log levels as usual but adds no handler of
+    its own (the interactive console keeps its own). LOG_LEVEL stays the level, not the CLI's DEBUG."""
+    try:
+        from livekit.agents.cli import cli as lk_cli
+    except Exception:
+        return
+    original = getattr(lk_cli, "setup_logging", None)
+    if original is None or getattr(original, "_laudline_single_handler", False):
+        return
+    wanted = getattr(logging, (level or "INFO").upper(), logging.INFO)
+
+    def setup_logging(log_level: Any, *args: Any, **kwargs: Any) -> None:
+        root = logging.getLogger()
+        before = list(root.handlers)
+        original(log_level, *args, **kwargs)
+        console = kwargs.get("console", args[1] if len(args) > 1 else False)
+        if console or not before:          # the console UI prints through its own handler; nothing of ours yet
+            return
+        for h in list(root.handlers):
+            if h not in before:
+                root.removeHandler(h)
+        root.setLevel(wanted)
+        lk_logger = logging.getLogger("livekit.agents")
+        if lk_logger.level < wanted:
+            lk_logger.setLevel(wanted)
+
+    setup_logging._laudline_single_handler = True  # type: ignore[attr-defined]
+    lk_cli.setup_logging = setup_logging
+
+
+def job_process_logging() -> None:
+    """Job process (prewarm): print our own records here, with their call context, instead of also
+    forwarding them to the worker process to be printed a second time."""
+    root = logging.getLogger()
+    ours = [h for h in root.handlers if any(isinstance(f, RedactionFilter) for f in h.filters)]
+    if not ours:
+        return
+    for h in list(root.handlers):
+        if type(h).__name__ == "LogQueueHandler":
+            root.removeHandler(h)

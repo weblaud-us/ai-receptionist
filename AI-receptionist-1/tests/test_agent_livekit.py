@@ -246,7 +246,10 @@ def test_turn_taking_is_explicit_about_the_cloud_models(monkeypatch):
     monkeypatch.setattr(settings, "LIVEKIT_API_SECRET", "secret")
     th = session_factory.turn_handling(load_profile())
     assert th["interruption"]["mode"] == settings.VOICE_INTERRUPT_MODE == "adaptive"
-    assert th["interruption"]["min_duration"] == 0.25 and th["interruption"]["resume_false_interruption"]
+    # 0.25 s let a cough or the agent's own echo stop it mid-sentence; a false stop now resumes after 1 s.
+    assert th["interruption"]["min_duration"] == 0.4 and th["interruption"]["resume_false_interruption"]
+    assert th["interruption"]["false_interruption_timeout"] == settings.VOICE_FALSE_INTERRUPTION_TIMEOUT == 1.0
+    assert session_factory.turn_handling(load_profile(), "browser")["interruption"]["min_duration"] == 0.5
     assert th["preemptive_generation"] == {"enabled": True, "preemptive_tts": True}
     assert th["endpointing"]["mode"] == "dynamic"
     assert th["turn_detection"].model == "turn-detector-v1"
@@ -392,14 +395,62 @@ async def test_demo_lead_comes_only_from_a_browser_token_and_only_on_a_demo_prac
 
 
 async def test_browser_calls_get_full_band_noise_cancellation(monkeypatch):
-    from agent import worker
-
     monkeypatch.setattr(settings, "VOICE_NOISE_CANCELLATION", True)
-    phone, browser = worker._noise_filter("phone"), worker._noise_filter("browser")
+    phone, browser = session_factory.noise_filter("phone"), session_factory.noise_filter("browser")
     assert phone is not None and browser is not None
     assert phone.options["modelPath"] != browser.options["modelPath"]     # telephony model vs full-band BVC
     monkeypatch.setattr(settings, "VOICE_NOISE_CANCELLATION", False)
-    assert worker._noise_filter("browser") is None
+    assert session_factory.noise_filter("browser") is None
+
+
+async def test_once_the_backup_voice_takes_over_it_keeps_the_call(monkeypatch):
+    from livekit.agents import tts as lk_tts
+
+    # Stock FallbackAdapter probes the failed voice and switches back mid-call: one voice, then another,
+    # then the first again. Ours never probes, so the backup keeps the rest of the call.
+    monkeypatch.setattr(settings, "CARTESIA_API_KEY", "ca-test")
+    monkeypatch.setattr(settings, "DEEPGRAM_API_KEY", "dg-test")
+    monkeypatch.setattr(settings, "VOICE_TTS_PROVIDER", "cartesia")
+    monkeypatch.setattr(settings, "VOICE_TTS_FALLBACKS", "deepgram")
+    adapter = session_factory.build_tts(load_profile())
+    assert isinstance(adapter, session_factory.StickyFallbackAdapter) and isinstance(adapter, lk_tts.FallbackAdapter)
+    stream = adapter.stream()
+    try:
+        assert stream._try_recovery(adapter._tts_instances[0]) is None
+        assert all(s.recovering_stream_task is None and s.recovering_synthesize_task is None for s in adapter._status)
+    finally:
+        await stream.aclose()
+
+
+async def test_sales_test_calls_get_noise_cancellation_too():
+    import inspect
+
+    from agent import sales
+
+    # A tester on laptop speakers: without it, the agent's own echo interrupted it.
+    assert 'noise_filter("browser")' in inspect.getsource(sales.test_call)
+
+
+async def test_the_keyboard_loop_only_plays_when_asked_for(monkeypatch):
+    from agent import humanize
+
+    started = []
+
+    class Player:
+        def __init__(self, *, thinking_sound=None, ambient_sound=None):
+            started.append((thinking_sound, ambient_sound))
+
+        async def start(self, **kw):
+            pass
+
+    monkeypatch.setattr("livekit.agents.BackgroundAudioPlayer", Player)
+    state = _state()
+    session = type("S", (), {"on": lambda self, *a, **k: None, "agent_state": "listening"})()
+    monkeypatch.setattr(settings, "VOICE_THINKING_SOUND", "voice")
+    await humanize.start(None, session, state)
+    monkeypatch.setattr(settings, "VOICE_THINKING_SOUND", "keyboard")
+    await humanize.start(None, session, state)
+    assert started[0][0] is None and started[1][0] is not None          # no typing unless asked for
 
 
 async def test_demo_cap_says_the_wrap_up_then_ends_the_call():

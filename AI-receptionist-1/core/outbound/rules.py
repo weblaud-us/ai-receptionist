@@ -21,6 +21,7 @@ from functools import lru_cache
 from typing import Dict, Mapping, Optional
 
 from config import settings
+from core.compliance.ai_disclosure import EEA_EXTRA, EU_COUNTRIES
 
 Day = Optional[tuple[time, time]]          # None = no calls that day
 
@@ -240,8 +241,8 @@ STRICT_AI_COLD: Mapping[str, str] = {
           "and never to numbers on the DND register, which we can't check.",
     "AE": "The UAE (Cabinet Resolution 56 of 2024) needs a telemarketing licence and a registered number, and bars "
           "numbers on its do-not-call register, which we can't check.",
-    **{c: _EU for c in "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE".split()},
-    **{c: _EEA for c in ("IS", "LI", "NO")},
+    **{c: _EU for c in sorted(EU_COUNTRIES)},
+    **{c: _EEA for c in sorted(EEA_EXTRA)},
 }
 
 

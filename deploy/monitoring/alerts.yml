@@ -17,6 +17,35 @@ groups:
           summary: "p95 response latency {{ $value | humanize }}s (> 2.0 s for 10 min)"
           runbook: docs/RUNBOOK.md#latency-spike
 
+      - alert: ResponseLatencyOverLaunchTarget
+        # The launch target (plan 2026-11-29 §8): p95 ≤ 1.4 s. Slower than that sounds like a machine waiting.
+        expr: max(receptionist_turn_latency_seconds{kind="plain",quantile="0.95"}) > 1.4
+              and on() sum(receptionist_turns_measured) >= 20
+        for: 1h
+        labels: { severity: warn }
+        annotations:
+          summary: "p95 response latency {{ $value | humanize }}s (> 1.4 s launch target for an hour)"
+          runbook: docs/RUNBOOK.md#latency-spike
+
+      - alert: AudioStalls
+        # A call's event loop froze, so the caller heard the voice stutter or stop (agent/health.py). On a
+        # production host this means it is overloaded: add capacity or lower LIVEKIT_LOAD_THRESHOLD.
+        expr: sum(receptionist_calls_with_stalls_last_hour) > 0
+        for: 5m
+        labels: { severity: warn }
+        annotations:
+          summary: "{{ $value }} call(s) had audio stalls in the last hour"
+          runbook: docs/RUNBOOK.md#the-voice-stutters-or-the-agent-claimed-to-be-a-person
+
+      - alert: HonestyGuardHit
+        # The model said it was a person and the guard replaced it (agent/speech.py). A prompt or model change
+        # broke the "say it's an AI when asked" rule: check the transcripts and the evals.
+        expr: sum(receptionist_honesty_guard_hits_last_hour) > 0
+        labels: { severity: warn }
+        annotations:
+          summary: "The agent tried to claim it was a person {{ $value }} time(s) in the last hour"
+          runbook: docs/RUNBOOK.md#the-voice-stutters-or-the-agent-claimed-to-be-a-person
+
       - alert: GreetingSlow
         expr: max(receptionist_greeting_latency_seconds{quantile="0.95"}) > 3
         for: 15m

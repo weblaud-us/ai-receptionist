@@ -507,6 +507,14 @@ async def review(db: Any, lead: Mapping[str, Any], *, offer_id: str, variant_id:
                              f"{cost['typical_minutes']:g}-minute call is about ${cost['typical_call_usd']:.2f}."))
     variant = of.variant(offer, variant_id)
     opener = persona.opener(offer, variant, lead, mode, callback=callback) if mode else ""
+    if mode:
+        # A legal rule, not ours: shown, never overridable (core/compliance/ai_disclosure.py).
+        from core.compliance.ai_disclosure import upfront_reason
+
+        why = upfront_reason(country, str(lead.get("region_code") or ""))
+        checks.append(_check("ai_disclosure", "Says it's an AI", "pass",
+                             f"Up front, in its first sentence: {why}." if why else
+                             "Whenever they ask. It never claims to be a person."))
     campaign = campaign_for({"mode": mode, "offer_id": offer["id"], "offer_version": offer["version"],
                              "variant_id": variant_id, "from": chosen, "country": country}, owner_id=by)
     if mode:

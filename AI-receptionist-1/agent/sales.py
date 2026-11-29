@@ -11,7 +11,9 @@ attempt, lead and campaign ids. In order:
 
 Safety that does not depend on the model:
 - The gate is re-run here, seconds before the dial.
-- The opener is spoken from a template: it always says "AI", who is calling and how to opt out.
+- The opener is spoken from a template: who is calling, on whose behalf and how to opt out. It says
+  "I'm an AI assistant" up front only where the law requires (core/compliance/ai_disclosure.py); everywhere
+  else the agent says so whenever asked, and the honesty guard (agent/speech.py) stops any denial.
 - Everything the callee says is checked for an opt-out (core/outbound/optout.py). A match writes the
   do-not-call list, says one fixed sentence and hangs up.
 - After any opt-out the call is ended within DNC_HANG_UP_S seconds whatever the model does.
@@ -48,16 +50,16 @@ from livekit.agents import (
     room_io,
 )
 from livekit.agents import llm as lk_llm
-from livekit.plugins import noise_cancellation
 from livekit.plugins import openai as lk_openai
 
+from agent import fillers, humanize
 from agent.db import ensure_db
-from agent.health import attach_provider_health
+from agent.health import attach_provider_health, attach_stall_counter
 from agent.persistence import CallRecorder
 from agent.profile import load_profile, resolve_profile
 from agent.receptionist import _sip_participant, hang_up
-from agent.session_factory import build_session, openai_client
-from agent.speech import clean_stream
+from agent.session_factory import build_session, noise_filter, openai_client
+from agent.speech import HesitationLimiter, clean_stream, honesty_counter, pronouncer
 from agent.state import CallState
 from agent.telemetry import attach_telemetry
 from config import settings
@@ -117,12 +119,16 @@ class SalesAgent(Agent):
         super().__init__(instructions=persona.build_prompt(
             sales.offer, sales.variant, sales.lead, sales.campaign, research=sales.research, now=sales.clock(),
             can_transfer=bool(state.profile.transfer_number), memory=sales.memory,
-            playbook=(sales.playbook or {}).get("lines")))
+            playbook=(sales.playbook or {}).get("lines"), disclosed=persona.must_disclose(sales.lead)))
         self.state = state
         self.sales = sales
+        self._say_as = pronouncer(state.profile.tenant.agent.pronunciations)    # the sales tenant's list
+        self._hesitations = HesitationLimiter()
 
     def tts_node(self, text: AsyncIterable[str], model_settings: ModelSettings) -> Any:
-        return Agent.default.tts_node(self, clean_stream(text), model_settings)
+        return Agent.default.tts_node(
+            self, clean_stream(text, on_honesty=honesty_counter(self.state), say_as=self._say_as,
+                               hesitations=self._hesitations), model_settings)
 
     # ── Safety: runs on everything the callee says, before the model sees it ──
 
@@ -161,8 +167,9 @@ class SalesAgent(Agent):
             weekday: The weekday name of that date (e.g. Tuesday), so the date can be checked.
             time: Time they asked about, HH:MM 24-hour, if any.
         """
-        return json.dumps(await sales_tools.check_meeting_slots(
-            self.sales, {"date": date, "weekday": weekday, "time": time}), default=str)
+        async with fillers.while_running(context, "check_meeting_slots", self.state):
+            result = await sales_tools.check_meeting_slots(self.sales, {"date": date, "weekday": weekday, "time": time})
+        return json.dumps(result, default=str)
 
     @function_tool()
     async def book_meeting(self, context: RunContext, slot_id: str, name: str, email: str) -> str:
@@ -173,8 +180,9 @@ class SalesAgent(Agent):
             name: The name of the person who will attend.
             email: Where to send the invite.
         """
-        return json.dumps(await sales_tools.book_meeting(
-            self.sales, {"slot_id": slot_id, "name": name, "email": email}), default=str)
+        async with fillers.while_running(context, "book_meeting", self.state):
+            result = await sales_tools.book_meeting(self.sales, {"slot_id": slot_id, "name": name, "email": email})
+        return json.dumps(result, default=str)
 
     @function_tool()
     async def send_info_email(self, context: RunContext, email: str) -> str:
@@ -289,10 +297,19 @@ class SalesAgent(Agent):
         self.state.ended_reason = "agent_hangup"
         _mark_end(self.state, "agent")
         await context.wait_for_playout()
+        line = callback_line(self.state, self.sales.lead)
+        if line:
+            try:
+                await self.session.say(line, allow_interruptions=False, add_to_chat_ctx=True).wait_for_playout()
+            except Exception:
+                logger.debug("Callback-number line failed on call %s", self.state.call_id, exc_info=True)
         await hang_up("agent_hangup")
 
 
 # ── The job ──────────────────────────────────────────────────────────────────
+
+callback_line = persona.callback_line        # the US callback-number line (core/outbound/persona.py)
+
 
 def final_outcome(state: SalesCallState, sales: Optional[SalesContext]) -> str:
     """What the attempt is recorded as. The dial / AMD result wins, then what the tools recorded."""
@@ -382,6 +399,7 @@ async def test_call(ctx: JobContext, test_id: str) -> None:
                          tenant=profile.tenant, offer=offer, variant_id=doc.get("variant_id"), dry_run=True,
                          playbook={"lines": list(doc["playbook_lines"])} if doc.get("playbook_lines") else None)
     session = build_session(ctx.proc.userdata, state)
+    stop_counting_stalls = attach_stall_counter(state, settings.VOICE_STALL_WARN_MS)
     loop = asyncio.get_running_loop()
     timers = [
         loop.call_later(offers.TEST_CALL_MAX_S - 10, lambda: session.say(TEST_WRAP_UP_LINE, allow_interruptions=False)),
@@ -391,10 +409,15 @@ async def test_call(ctx: JobContext, test_id: str) -> None:
     async def _done(reason: str) -> None:
         for timer in timers:
             timer.cancel()
+        stop_counting_stalls()
     ctx.add_shutdown_callback(_done)
     await session.start(agent=SalesAgent(state, sales), room=ctx.room,
-                        room_options=room_io.RoomOptions(participant_identity=LEAD_IDENTITY, delete_room_on_close=True))
+                        room_options=room_io.RoomOptions(
+                            participant_identity=LEAD_IDENTITY, delete_room_on_close=True,
+                            # A tester on laptop speakers: without this the agent's own echo interrupts it.
+                            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter("browser"))))
     logger.info("Test call %s of offer %s started", test_id, doc["offer_id"])
+    asyncio.create_task(humanize.start(ctx.room, session, state))      # "hmm" / "mm-hmm", like a real call
     session.say(persona.opener(offer, sales.variant, lead, campaign["mode"]), allow_interruptions=True)
 
 
@@ -470,6 +493,7 @@ async def sales_caller(ctx: JobContext) -> None:
     session = build_session(ctx.proc.userdata, state)
     attach_telemetry(session, state)
     attach_provider_health(session, state)
+    stop_counting_stalls = attach_stall_counter(state, settings.VOICE_STALL_WARN_MS)
     recorder = CallRecorder(state)
     recorder.attach(session)
     timers: list[asyncio.TimerHandle] = []
@@ -477,6 +501,7 @@ async def sales_caller(ctx: JobContext) -> None:
     async def _on_shutdown(reason: str) -> None:
         for timer in timers:
             timer.cancel()
+        stop_counting_stalls()
         outcome = final_outcome(state, sales)
         state.outcome = outcome                 # the call record says what happened, not just "completed"
         duration = (datetime.now(timezone.utc) - state.answered_at).total_seconds() if state.answered_at else None
@@ -525,8 +550,7 @@ async def sales_caller(ctx: JobContext) -> None:
         agent=SalesAgent(state, sales), room=ctx.room,
         room_options=room_io.RoomOptions(
             participant_identity=LEAD_IDENTITY,
-            audio_input=room_io.AudioInputOptions(
-                noise_cancellation=noise_cancellation.BVCTelephony() if settings.VOICE_NOISE_CANCELLATION else None),
+            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter("phone")),
             delete_room_on_close=True))               # the lead hangs up → the room and the job close
 
     if human_assisted:
@@ -590,7 +614,8 @@ async def sales_caller(ctx: JobContext) -> None:
         state.final_outcome = machine
         if (state.amd == "machine-vm" and mode == "ai_consented"
                 and campaign.get("voicemail_policy") == "leave_message"):
-            handle = session.say(persona.voicemail_message(sales.offer), allow_interruptions=False, add_to_chat_ctx=False)
+            handle = session.say(persona.voicemail_message(sales.offer, lead), allow_interruptions=False,
+                                 add_to_chat_ctx=False)
             await handle.wait_for_playout()
         _mark_end(state, "system")
         await hang_up(machine)
@@ -598,4 +623,5 @@ async def sales_caller(ctx: JobContext) -> None:
     if human_assisted:
         return                                    # the person talks; the agent listens and takes notes
 
+    asyncio.create_task(humanize.start(ctx.room, session, state))      # a person answered: "hmm" / "mm-hmm" on
     session.say(persona.opener(sales.offer, sales.variant, lead, mode, callback=callback), allow_interruptions=True)

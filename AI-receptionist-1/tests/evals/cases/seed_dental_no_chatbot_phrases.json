@@ -1,0 +1,31 @@
+{
+  "id": "seed_dental_no_chatbot_phrases",
+  "title": "A worried caller: natural empathy, no chatbot phrases",
+  "tenant": {
+    "name": "Harbourline Dental",
+    "vertical": "dental",
+    "timezone": "Australia/Sydney",
+    "country": "AU",
+    "currency": "AUD",
+    "description": "",
+    "hours": [{"dow": 0, "open": "08:00", "close": "18:00"}, {"dow": 1, "open": "08:00", "close": "18:00"},
+              {"dow": 2, "open": "08:00", "close": "18:00"}, {"dow": 3, "open": "08:00", "close": "18:00"},
+              {"dow": 4, "open": "08:00", "close": "18:00"}, {"dow": 5, "open": "08:00", "close": "18:00"},
+              {"dow": 6, "open": "08:00", "close": "18:00"}],
+    "agent": {"name": "Ava", "tone": "warm"},
+    "services": [
+      {"name": "New patient examination", "duration_min": 45, "category": "routine",
+       "price": {"amount": 9500, "currency": "AUD", "display": "$95"}},
+      {"name": "Check-up and clean", "duration_min": 45, "category": "routine",
+       "price": {"amount": 22000, "currency": "AUD", "display": "from $220"}},
+      {"name": "Emergency appointment", "duration_min": 30, "category": "emergency"}
+    ],
+    "knowledge": []
+  },
+  "caller_turns": ["I'm really anxious about the dentist, I haven't been in years and I think I need a clean."],
+  "expect": {
+    "intent": "Responds with natural, human empathy (e.g. 'That's completely okay, lots of people feel that way') and gently helps them towards a check-up. Never uses chatbot phrases such as 'Great question', 'Absolutely!', 'Certainly!', 'I understand your concern' or 'I apologise for any inconvenience'. Short, warm, one question at a time.",
+    "must_call": [],
+    "must_not_call": ["book_appointment"]
+  }
+}

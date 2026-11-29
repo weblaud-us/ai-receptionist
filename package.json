@@ -17,6 +17,8 @@
     "test": "npm run test -w dashboard -w platform-dashboard",
     "typecheck:shared": "npm run typecheck -w @receptionist/shared",
     "stack": "docker compose up --build",
+    "stack:voice": "docker compose up --build api worker dashboard",
+    "stack:sales": "docker compose up --build api sales-worker jobs platform-dashboard",
     "stack:down": "docker compose down",
     "stack:logs": "docker compose logs -f api worker sales-worker jobs dashboard platform-dashboard landing"
   },

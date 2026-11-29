@@ -11,5 +11,5 @@ prices or policies. When it doesn't know something, it offers to take a message.
   daily and monthly e-mails. Answer it once and the assistant knows it next time.
 - **Prices** belong on **Services**, not in Knowledge, so they're always quoted the same way.
 - **Special instructions** (Assistant → custom instructions) are for tone and preferences, like
-  "always offer the earliest slot first". They can't override the safety rules, such as always saying
-  it's an AI and handing over when asked.
+  "always offer the earliest slot first". They can't override the safety rules, such as saying it's an
+  AI whenever a caller asks and handing over when asked.

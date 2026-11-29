@@ -8,45 +8,59 @@ while the practice diary answers.
 livekit-agents' RunContext.with_filler only speaks once the session has been idle for DELAY_S
 while the tool is still running: a lookup answered from the cache (core/services/pms_cache.py)
 finishes first and the caller hears no filler at all. Phrases rotate so one call never hears the
-same line twice in a row, and they are English only: a caller speaking another language gets the
-thinking sound instead of an English aside.
+same line twice in a row, and they are English only: a caller speaking another language hears
+nothing rather than an English aside.
+
+The lines are short and never start with "Sure": the model's own reply usually does, and "Sure, let
+me look… Sure, we've got…" is the kind of echo that gives an AI away. While any tool runs,
+`state.tool_running` is set, so agent/humanize.py doesn't add its "hmm" on top.
 """
 
 from __future__ import annotations
 
+import contextlib
 import random
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, AsyncIterator, Callable, Dict, Optional, Tuple
 
 DELAY_S = 0.7          # past this, silence starts to feel like a dropped line
 
 PHRASES: Dict[str, Tuple[str, ...]] = {
     "check_availability": (
-        "Sure, let me take a quick look at what we've got.",
-        "One moment, I'm just checking the diary.",
-        "Let me have a look for you.",
+        "Let me have a look.",
+        "Okay, one sec, I'll check the diary.",
+        "Let's see what we've got.",
     ),
     "book_appointment": (
-        "Just popping that into the system for you now.",
-        "Lovely, I'm booking that in now.",
+        "Okay, popping that in now.",
+        "Lovely, just booking that in.",
     ),
     "reschedule_appointment": (
-        "No problem, I'm moving that over now.",
-        "One moment while I change that for you.",
+        "No problem, moving that now.",
+        "Okay, one sec while I change that.",
     ),
     "cancel_appointment": (
-        "Okay, I'm cancelling that for you now.",
-        "One moment while I take care of that.",
+        "Okay, cancelling that now.",
+        "One sec, I'll sort that out.",
     ),
     "find_my_appointments": (
-        "One moment, I'm pulling that up.",
-        "Let me find that for you.",
+        "One sec, just pulling that up.",
+        "Let me find that.",
     ),
     # Hotel vertical
     "check_room_availability": (
-        "Let me check what rooms we have.",
-        "One moment, I'm looking at availability.",
+        "Let me see what rooms we've got.",
+        "One sec, checking availability.",
     ),
-    "create_booking": ("Just booking that in for you now.",),
+    "create_booking": ("Okay, booking that in now.",),
+    # Sales agent (agent/sales.py)
+    "check_meeting_slots": (
+        "Let me look at the calendar.",
+        "One sec, checking what's free.",
+    ),
+    "book_meeting": (
+        "Okay, putting that in the calendar now.",
+        "One sec, booking that in.",
+    ),
 }
 
 
@@ -87,3 +101,26 @@ def source_for(name: str, state: Any) -> Optional[Callable[[int], Optional[str]]
         return pick(name, used)
 
     return source
+
+
+@contextlib.asynccontextmanager
+async def while_running(context: Any, name: str, state: Any) -> AsyncIterator[None]:
+    """Run a tool: marks `state.tool_running` (no pause "hmm" meanwhile) and, for a slow one, lets
+    LiveKit speak its filler if the caller would otherwise sit in silence (RunContext.with_filler)."""
+    try:
+        state.tool_running = True
+    except AttributeError:
+        pass
+    try:
+        filler = source_for(name, state)
+        with_filler = getattr(context, "with_filler", None)
+        if filler is not None and with_filler is not None:
+            async with with_filler(filler, delay=DELAY_S, max_steps=1):
+                yield
+        else:
+            yield
+    finally:
+        try:
+            state.tool_running = False
+        except AttributeError:
+            pass

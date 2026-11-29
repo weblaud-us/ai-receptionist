@@ -22,6 +22,22 @@ async def test_seed_creates_both_demo_practices(db):
     assert await Repos(db, "ten_demo_au").services.count({}) > 0           # the dental template
 
 
+async def test_the_demo_practices_have_fees_so_a_price_question_gets_an_answer(db):
+    # The landing page's "How much is a clean?" chip: with no fees the agent could only offer a booking.
+    from core.prompts.builder import BusinessSnapshot, build_voice_prompt
+
+    await seed(db)
+    for tenant_id, clean in (("ten_demo_au", "from $220"), ("ten_demo_gb", "from £95")):
+        services = await Repos(db, tenant_id).services.find({})
+        by_name = {s["name"]: s for s in services}
+        assert by_name["Check-up and clean"]["price"]["display"] == clean
+        prompt = build_voice_prompt(await resolve_by_id(tenant_id), BusinessSnapshot(services=services))
+        assert f"Check-up and clean (45 min, {clean})" in prompt
+    await db.services.update_many({}, {"$unset": {"price": ""}})
+    await seed(db)                                                          # a re-run puts them back
+    assert all((s.get("price") or {}).get("display") for s in await Repos(db, "ten_demo_au").services.find({}))
+
+
 async def test_a_rerun_resets_demo_settings_but_keeps_a_chosen_voice(db):
     await seed(db)
     await db.tenants.update_one({"_id": "ten_demo_au"}, {"$set": {"agent.voice_id": "el-chosen", "hours": [],
