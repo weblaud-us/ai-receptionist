@@ -405,17 +405,32 @@ def pronouncer(entries: Iterable[Any]) -> Callable[[str], str]:
     return lambda s: pattern.sub(lambda m: table[m.group(1).lower()], s) if s else s
 
 
+class _PassThrough:
+    """NumberBuffer's interface, doing nothing: a reply in another language keeps its digits for the voice,
+    which reads them in that language (English number words in a Bengali sentence would sound absurd)."""
+
+    def push(self, chunk: str) -> str:
+        return chunk
+
+    def flush(self) -> str:
+        return ""
+
+
 async def clean_stream(text: AsyncIterable[str], on_guard: Optional[Callable[[str], None]] = None,
                        on_honesty: Optional[Callable[[str], None]] = None,
                        say_as: Optional[Callable[[str], str]] = None,
-                       hesitations: Optional[HesitationLimiter] = None) -> AsyncIterator[str]:
+                       hesitations: Optional[HesitationLimiter] = None,
+                       english: bool = True) -> AsyncIterator[str]:
     """Everything between the model and the voice, for one reply: symbols out, the clinical and honesty
     guards, the "um" limiter (per call), numbers in words, then the practice's own pronunciations
-    (`say_as`). The guards hold back a word that may still be growing, so the later steps see whole words."""
+    (`say_as`). The guards hold back a word that may still be growing, so the later steps see whole words.
+    `english=False` (a call switched to another language): no English number words and no "um" limiter."""
     clinical = ClinicalGuard(on_guard)
     honesty = HonestyGuard(on_honesty)
-    numbers = NumberBuffer()
+    numbers: Any = NumberBuffer() if english else _PassThrough()
     say = say_as or (lambda s: s)
+    if not english:
+        hesitations = None
     limit = hesitations or (lambda s: s)
     if hesitations is not None:
         hesitations.begin_reply()

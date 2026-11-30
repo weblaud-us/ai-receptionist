@@ -138,4 +138,10 @@ def attach_telemetry(session: Any, state: CallState) -> TurnTracker:
         if getattr(ev, "new_state", None) == "speaking":
             tracker.on_agent_speaking()
 
+    @session.on("agent_false_interruption")
+    def _on_false_interruption(ev: Any) -> None:
+        # The agent paused for what wasn't the caller (their echo on laptop speakers, a cough), then went
+        # on: a few per call sound like a stutter.
+        state.false_interruptions += 1
+
     return tracker

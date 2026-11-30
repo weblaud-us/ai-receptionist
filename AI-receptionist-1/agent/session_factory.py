@@ -1,11 +1,14 @@
 """
 Build the AgentSession for one call (Roadmap Tasks 1.3 and 1.4.b).
 
-    STT  Deepgram Nova-3 streaming         (fallback: OpenAI gpt-4o-mini-transcribe)
+    STT  Deepgram Flux (English, all accents) or Nova-3 (VOICE_STT_MODEL; a call switched to another
+         language uses Nova-3 in it)       (fallback: OpenAI gpt-4o-mini-transcribe)
     LLM  VOICE_LLM_MODEL, streamed, tools   (OpenAI; one warm client per process;
                                              fallback: VOICE_LLM_FALLBACK_MODEL on Anthropic)
-    TTS  VOICE_TTS_PROVIDER, then VOICE_TTS_FALLBACKS (default Cartesia, then Deepgram Aura)
-    Turn LiveKit turn detector + Silero VAD (VAD loaded once per process in prewarm)
+    TTS  VOICE_TTS_PROVIDER, then VOICE_TTS_FALLBACKS (default Cartesia, then Deepgram Aura); a voice that
+         refused with a credit / key error is skipped for a while (agent/voice_health.py)
+    Turn Flux's own end of turn (English on Flux), else LiveKit turn detector; Silero VAD for barge-in
+         (VAD loaded once per process in prewarm)
 
 Phase 3 (Task 3.5): each of STT, LLM and TTS is a LiveKit FallbackAdapter when a second provider
 is configured, so a provider's bad hour does not take calls down. A fallback is only built when
@@ -29,6 +32,8 @@ from livekit.agents import tts as lk_tts
 from livekit.plugins import cartesia, deepgram, elevenlabs
 from livekit.plugins import openai as lk_openai
 
+from agent import voice_health
+from core.languages import is_english
 from agent.profile import VoiceProfile
 from agent.state import CallState
 from config import settings
@@ -59,32 +64,74 @@ def openai_client() -> openai_sdk.AsyncClient:
     return _openai_client
 
 
-def _openai_stt(p: VoiceProfile) -> Any:
-    return lk_openai.STT(model="gpt-4o-mini-transcribe", language=p.tts_language,
+def _openai_stt(p: VoiceProfile, language: Optional[str] = None) -> Any:
+    return lk_openai.STT(model="gpt-4o-mini-transcribe", language=language or p.tts_language,
                          api_key=settings.OPENAI_API_KEY)
 
 
-def build_stt(p: VoiceProfile, vad: Any = None) -> Any:
-    """Deepgram streaming, with OpenAI speech-to-text behind it (needs the VAD to chunk audio)."""
+def is_flux_stt(model: str) -> bool:
+    return (model or "").startswith("flux")
+
+
+def uses_flux(language: Optional[str] = None) -> bool:
+    """True when this call's speech-to-text is Deepgram Flux, which then also decides the end of each turn.
+    Flux is English only, so a call switched to another language never uses it."""
+    return (settings.VOICE_STT_PROVIDER == "deepgram" and bool(settings.DEEPGRAM_API_KEY)
+            and is_flux_stt(settings.VOICE_STT_MODEL) and is_english(language))
+
+
+def _nova_model() -> str:
+    """The Nova model for a call in another language (or the English model when it isn't Flux)."""
+    model = settings.VOICE_STT_MODEL
+    return model if model.startswith("nova") else "nova-3"
+
+
+def _flux_stt(p: VoiceProfile) -> Any:
+    eot = settings.VOICE_FLUX_EOT_THRESHOLD
+    kwargs: dict[str, Any] = {
+        "model": settings.VOICE_STT_MODEL,
+        "api_key": settings.DEEPGRAM_API_KEY,
+        "eot_threshold": eot,
+        "eager_eot_threshold": min(settings.VOICE_FLUX_EAGER_EOT, eot),   # early guess → preemptive reply
+        "eot_timeout_ms": settings.VOICE_FLUX_EOT_TIMEOUT_MS,
+        "mip_opt_out": settings.DEEPGRAM_MIP_OPT_OUT,   # no training on callers' audio
+    }
+    if p.keyterms:
+        kwargs["keyterm"] = list(p.keyterms)            # business/agent names, dental words
+    return deepgram.STTv2(**kwargs)
+
+
+def _nova_stt(p: VoiceProfile, language: Optional[str]) -> Any:
+    english = is_english(language)
+    model = _nova_model()
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "language": p.stt_language if english else language,
+        "api_key": settings.DEEPGRAM_API_KEY,
+        "interim_results": True,
+        "filler_words": True,       # helps the turn detector
+        "mip_opt_out": settings.DEEPGRAM_MIP_OPT_OUT,   # no training on callers' audio
+    }
+    # Keyterms are English words and names; Deepgram may reject them for another language.
+    if english and model.startswith("nova-3") and p.keyterms:
+        kwargs["keyterm"] = list(p.keyterms)  # business/agent names STT should expect
+    return deepgram.STT(**kwargs)
+
+
+def build_stt(p: VoiceProfile, vad: Any = None, language: Optional[str] = None) -> Any:
+    """Deepgram streaming (Flux for English when configured, Nova-3 otherwise and for any other language),
+    with OpenAI speech-to-text behind it (needs the VAD to chunk audio). `language`: the language the call
+    was switched to (core/languages.py); None = the practice's own."""
+    english = is_english(language)
     if settings.VOICE_STT_PROVIDER == "deepgram":
         if settings.DEEPGRAM_API_KEY:
-            kwargs: dict[str, Any] = {
-                "model": settings.VOICE_STT_MODEL,
-                "language": p.stt_language,
-                "api_key": settings.DEEPGRAM_API_KEY,
-                "interim_results": True,
-                "filler_words": True,       # helps the turn detector
-                "mip_opt_out": settings.DEEPGRAM_MIP_OPT_OUT,   # no training on callers' audio
-            }
-            if settings.VOICE_STT_MODEL.startswith("nova-3") and p.keyterms:
-                kwargs["keyterm"] = list(p.keyterms)  # business/agent names STT should expect
-            primary = deepgram.STT(**kwargs)
+            primary = _flux_stt(p) if uses_flux(language) else _nova_stt(p, language)
             if settings.VOICE_STT_FALLBACK and settings.OPENAI_API_KEY and vad is not None:
-                return lk_stt.FallbackAdapter([primary, _openai_stt(p)], vad=vad,
+                return lk_stt.FallbackAdapter([primary, _openai_stt(p, None if english else language)], vad=vad,
                                               attempt_timeout=STT_ATTEMPT_TIMEOUT_S)
             return primary
         logger.warning("VOICE_STT_PROVIDER=deepgram but DEEPGRAM_API_KEY is empty — using OpenAI STT (slower)")
-    return _openai_stt(p)
+    return _openai_stt(p, None if english else language)
 
 
 def _own_voice(p: VoiceProfile, provider: str) -> str:
@@ -103,9 +150,14 @@ def _elevenlabs_settings() -> Any:
     return elevenlabs.VoiceSettings(**kwargs)
 
 
-def _tts_for(provider: str, p: VoiceProfile) -> Optional[Any]:
+MULTILINGUAL_TTS = ("cartesia", "elevenlabs", "openai")   # voices that can speak a language other than English
+
+
+def _tts_for(provider: str, p: VoiceProfile, language: Optional[str] = None) -> Optional[Any]:
     if not settings.tts_available(provider):
         return None
+    if not is_english(language):
+        return _multilingual_tts(provider, p, language or "")
     if provider == "elevenlabs":
         return elevenlabs.TTS(
             voice_id=_own_voice(p, "elevenlabs") or elevenlabs.DEFAULT_VOICE_ID,
@@ -140,16 +192,47 @@ def _tts_for(provider: str, p: VoiceProfile) -> Optional[Any]:
     return None
 
 
+def _multilingual_tts(provider: str, p: VoiceProfile, language: str) -> Optional[Any]:
+    """The same voice speaking `language`, for a call switched to it. Deepgram's voices and Kokoro are English
+    only, so they have none."""
+    if provider == "cartesia":
+        kwargs: dict[str, Any] = {"api_key": settings.CARTESIA_API_KEY, "model": settings.CARTESIA_MODEL,
+                                  "language": language}
+        if voice := _own_voice(p, "cartesia"):
+            kwargs["voice"] = voice           # Sonic-3 voices speak every language in their own voice
+        if settings.CARTESIA_SPEED:
+            kwargs["speed"] = settings.CARTESIA_SPEED
+        return cartesia.TTS(**kwargs)
+    if provider == "elevenlabs":
+        return elevenlabs.TTS(
+            voice_id=_own_voice(p, "elevenlabs") or elevenlabs.DEFAULT_VOICE_ID,
+            model=settings.ELEVENLABS_TTS_MODEL, encoding=settings.ELEVENLABS_ENCODING,  # type: ignore[arg-type]
+            voice_settings=_elevenlabs_settings(), api_key=settings.ELEVENLABS_API_KEY, language=language,
+            apply_text_normalization="auto", enable_logging=not settings.ELEVENLABS_ZDR_ENABLED)
+    if provider == "openai":              # gpt-4o-mini-tts speaks the language of the text it gets
+        return lk_openai.TTS(model=settings.OPENAI_TTS_MODEL, voice=settings.OPENAI_TTS_VOICE,
+                             api_key=settings.OPENAI_API_KEY)
+    return None
+
+
 def aura_model(p: VoiceProfile) -> str:
     """The business's own Deepgram voice (Flux or Aura) when it picked Deepgram, else the country's /
     platform default (DEEPGRAM_TTS_MODEL[_AU / _GB]). An id chosen for another provider never reaches Deepgram."""
     return _own_voice(p, "deepgram")
 
 
-def tts_chain(p: VoiceProfile) -> list[str]:
-    """Usable voice providers for this business, best first."""
+def tts_chain(p: VoiceProfile, language: Optional[str] = None) -> list[str]:
+    """Usable voice providers for this business, best first. A provider that recently refused with a credit or
+    key error (agent/voice_health.py) is left out, unless nothing else is left. In another language only the
+    multilingual voices, with OpenAI's as the last resort."""
     primary = p.voice_provider if not p.tenant.is_legacy else settings.VOICE_TTS_PROVIDER
-    return [name for name in settings.tts_order(primary) if settings.tts_available(name)]
+    order = settings.tts_order(primary)
+    if not is_english(language):
+        order = [n for n in [*order, "openai"] if n in MULTILINGUAL_TTS]
+        order = list(dict.fromkeys(order))
+    chain = [name for name in order if settings.tts_available(name)]
+    healthy = [name for name in chain if not voice_health.is_down(name)]
+    return healthy or chain
 
 
 def spoken_voice(p: VoiceProfile) -> str:
@@ -198,16 +281,23 @@ def primary_tts(p: VoiceProfile) -> Optional[Any]:
     return None
 
 
-def build_tts(p: VoiceProfile) -> Any:
+def build_tts(p: VoiceProfile, language: Optional[str] = None) -> Any:
     """Voices in the order set by .env (VOICE_TTS_PROVIDER, then VOICE_TTS_FALLBACKS); a business's own
     voice setting goes first. A voice with no key / URL is skipped; if one fails mid-call, LiveKit
-    switches to the next."""
-    order = tts_chain(p)
-    engines = [e for e in (_tts_for(name, p) for name in order) if e is not None]
-    if not engines:
+    switches to the next. A credit or key error also marks that voice down for the next calls."""
+    named: list[tuple[str, Any]] = []
+    for name in tts_chain(p, language):
+        engine = _tts_for(name, p, language)
+        if engine is not None:
+            named.append((name, engine))
+    if not named:
         raise RuntimeError("No voice configured: set DEEPGRAM_API_KEY, KOKORO_BASE_URL, CARTESIA_API_KEY, "
                            "ELEVENLABS_API_KEY or OPENAI_API_KEY")
-    logger.info("Voice order: %s", " → ".join(order))
+    for name, engine in named:
+        voice_health.watch(engine, name)
+    logger.info("Voice order%s: %s", "" if is_english(language) else f" ({language})",
+                " → ".join(name for name, _ in named))
+    engines = [engine for _, engine in named]
     return engines[0] if len(engines) == 1 else StickyFallbackAdapter(engines)
 
 
@@ -243,14 +333,21 @@ def build_llm(p: VoiceProfile) -> Any:
     return lk_llm.FallbackAdapter([primary, fallback], attempt_timeout=LLM_ATTEMPT_TIMEOUT_S)
 
 
-def endpointing(p: Optional[VoiceProfile] = None) -> dict[str, Any]:
-    """The tenant's normal pause before replying (agent/turn_tuning.py lengthens it for digits)."""
+FLUX_MIN_DELAY = 0.0                 # Flux already waited for the end of the turn: don't wait again
+OTHER_LANGUAGE_MIN_DELAY = 0.5       # the turn model may not know the language: a little more patience
+
+
+def endpointing(p: Optional[VoiceProfile] = None, language: Optional[str] = None) -> dict[str, Any]:
+    """The tenant's normal pause before replying (agent/turn_tuning.py lengthens it for digits). With Flux,
+    LiveKit only adds `min_delay` after Flux's own end of turn, so it is 0 there."""
     ep = p.tenant.agent.endpointing if p else None
-    return {
-        "mode": "dynamic",
-        "min_delay": ep.min_delay if ep else settings.VOICE_ENDPOINTING_MIN_DELAY,
-        "max_delay": ep.max_delay if ep else settings.VOICE_ENDPOINTING_MAX_DELAY,
-    }
+    min_delay = ep.min_delay if ep else settings.VOICE_ENDPOINTING_MIN_DELAY
+    max_delay = ep.max_delay if ep else settings.VOICE_ENDPOINTING_MAX_DELAY
+    if uses_flux(language):
+        min_delay = FLUX_MIN_DELAY
+    elif not is_english(language):
+        min_delay = max(min_delay, OTHER_LANGUAGE_MIN_DELAY)
+    return {"mode": "dynamic", "min_delay": min_delay, "max_delay": max_delay}
 
 
 def turn_detector_version() -> str:
@@ -298,13 +395,24 @@ def noise_filter(channel: str) -> Any:
     return noise_cancellation.BVCTelephony() if channel == "phone" else noise_cancellation.BVC()
 
 
-def turn_handling(p: Optional[VoiceProfile] = None, channel: str = "phone") -> dict[str, Any]:
+def turn_detection(language: Optional[str] = None) -> Any:
+    """Flux (English) decides the end of a turn itself ("stt"): it hears how a sentence ends, so a caller who
+    pauses mid-question ("So… um…") isn't cut off. Otherwise LiveKit's multilingual turn model, which falls
+    back to pause timing for a language it doesn't know. (LiveKit's "mm-hmm" moments come from that model,
+    so backchannels only happen on calls that use it.)"""
+    if uses_flux(language):
+        return "stt"
+    # Explicit version: left unset, `start` on our own hosts silently uses the smaller local model.
+    return inference.TurnDetector(
+        version=turn_detector_version(), local_fallback=True,  # type: ignore[arg-type]
+        api_key=settings.LIVEKIT_API_KEY, api_secret=settings.LIVEKIT_API_SECRET)
+
+
+def turn_handling(p: Optional[VoiceProfile] = None, channel: str = "phone",
+                  language: Optional[str] = None) -> dict[str, Any]:
     return {
-        # Explicit version: left unset, `start` on our own hosts silently uses the smaller local model.
-        "turn_detection": inference.TurnDetector(
-            version=turn_detector_version(), local_fallback=True,  # type: ignore[arg-type]
-            api_key=settings.LIVEKIT_API_KEY, api_secret=settings.LIVEKIT_API_SECRET),
-        "endpointing": endpointing(p),
+        "turn_detection": turn_detection(language),
+        "endpointing": endpointing(p, language),
         "interruption": {
             "enabled": True,
             # Explicit too: unset, production mode turns the adaptive detector off.

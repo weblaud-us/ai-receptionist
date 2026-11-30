@@ -25,6 +25,7 @@ Phase 3 (Task 3.6):
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import math
 import os
@@ -48,7 +49,7 @@ from livekit.agents import (  # noqa: E402
 from livekit.agents.worker import ServerEnvOption  # noqa: E402
 from livekit.plugins import silero  # noqa: E402
 
-from agent import humanize  # noqa: E402
+from agent import humanize, voice_health  # noqa: E402
 from agent.db import ensure_db  # noqa: E402
 from agent.health import attach_provider_health, attach_stall_counter  # noqa: E402
 from agent.persistence import CallRecorder, load_contact, record_contact_call  # noqa: E402
@@ -79,6 +80,29 @@ def prewarm(proc: JobProcess) -> None:
     job_process_logging()                     # each line printed once, here, with its call id
     _export_livekit_credentials()
     proc.userdata["vad"] = silero.VAD.load()
+    _preload_call_modules()
+    # Everything loaded so far lives for the whole process: keep it out of the garbage collector's full
+    # passes, which otherwise scan it all mid-call (a stall the caller hears).
+    gc.collect()
+    gc.freeze()
+
+
+def _preload_call_modules() -> None:
+    """Modules a call would otherwise import mid-call, on its event loop. LiveKit's loop monitor reported
+    those imports as audio stalls ("event loop blocked … importing …"); here they cost nothing."""
+    import importlib
+
+    names = ["numpy", "livekit.agents.voice.background_audio", "agent.humanize", "core.languages",
+             "livekit.agents.voice.generation"]
+    if settings.VOICE_NOISE_CANCELLATION:
+        names.append("livekit.plugins.noise_cancellation")
+    if settings.ANTHROPIC_API_KEY and settings.VOICE_LLM_FALLBACK_MODEL:
+        names.append("livekit.plugins.anthropic")
+    for name in names:
+        try:
+            importlib.import_module(name)
+        except Exception:
+            logger.debug("Preloading %s failed", name, exc_info=True)
 
 
 def _export_livekit_credentials() -> None:
@@ -267,10 +291,12 @@ async def entrypoint(ctx: JobContext) -> None:
     logger.info("Call %s started for %s (%s, caller %s)", state.call_id, profile.business_id, state.channel,
                 mask_phone(state.caller_phone) or "unknown")
 
+    await voice_health.load()                 # a voice out of credits is skipped: one voice per call
     session = build_session(ctx.proc.userdata, state)  # providers pre-warm when the agent starts
 
     attach_telemetry(session, state)
-    attach_turn_tuning(session, endpointing(profile))   # longer pauses while digits are read out
+    # Longer pauses while digits are read out; afterwards the window of the language the call is in now.
+    attach_turn_tuning(session, lambda: endpointing(profile, state.language or None))
     attach_provider_health(session, state)
     stop_counting_stalls = attach_stall_counter(state, settings.VOICE_STALL_WARN_MS)
     recorder = CallRecorder(state)

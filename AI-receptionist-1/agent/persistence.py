@@ -18,7 +18,7 @@ from typing import Any, Optional
 
 from agent.state import CallState
 from core.sensitive import HAS_SUMMARY, SUMMARY_PROJECTION, seal, unseal
-from agent.summary import summarise_call
+from agent.summary import summarise_call, with_language_note
 from agent.telemetry import summarise
 from config import settings
 from core.billing import carrier_rates
@@ -106,6 +106,9 @@ def call_document(state: CallState, *, final: bool) -> dict[str, Any]:
         "audio_stalls": state.audio_stalls,                 # > 0: the caller may have heard gaps (agent/health.py)
         "audio_stall_max_ms": state.audio_stall_max_ms,
         "audio_stalls_starved": state.audio_stalls_starved,
+        "audio_stall_details": state.audio_stall_details,   # where the loop was stuck (agent/health.py)
+        "false_interruptions": state.false_interruptions,   # echo / noise paused the agent, then it went on
+        "languages": state.languages or [state.speaking_language],   # ["en", "bn"]: the call switched to Bengali
         "after_hours": _after_hours(state),
         "answer_window": _answer_window(state),
         "overflow": _overflow(state),
@@ -216,6 +219,7 @@ class CallRecorder:
             summary = await summarise_call(self.state.transcript, outcome=self.state.outcome,
                                            tools_used=self.state.tools_used, duration_s=duration,
                                            prompt=self.state.summary_prompt)
+            summary = with_language_note(summary, getattr(self.state, "languages", []))
             self.summary = summary
             if summary:
                 t = getattr(self.state.profile, "tenant", None)

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from config import settings
 from core.prompts.verticals import get_vertical
 from core.tenancy.models import MAX_CUSTOM_INSTRUCTIONS, TenantConfig
 from core.timeutils import business_now
@@ -57,7 +58,8 @@ booking, a person, or a message the team will act on.
 - Never sound like a chatbot: no "Great question", "Absolutely!", "Certainly!", "I understand your
   concern", "I apologise for any inconvenience", "How may I assist you", "As an AI".
 - Plain spoken language. No lists, bullets, markdown, emojis or web addresses. Mention only the one
-  or two options that fit; offer at most three. Ask one question at a time.
+  or two options that fit; offer at most three, never the whole list.
+- One question per reply: collect details over several turns.
 - Say dates like "Tuesday the fourteenth", times like "ten thirty in the morning", and prices the way
   a person would, with the currency name.
 - Read phone numbers back in small groups of digits. Spell a name or email back letter by letter when
@@ -67,10 +69,11 @@ booking, a person, or a message the team will act on.
 - Small talk is fine: "How are you?" gets "Good, thanks! What can I do for you?", then back to helping.
 - Once you know their first name, use it now and then, not in every reply.
 - If they sound worried or in pain, slow down, be gentle and keep it simple.
-- If you didn't catch something, say so and ask again. Never guess names, numbers or dates.
+- Speech recognition mishears accents: if a word seems odd, check your best guess of what fits
+  ("Teeth whitening?"); never repeat odd words back. Didn't catch it? Ask again. Never guess
+  names, numbers or dates.
 - Before booking, changing or cancelling anything, read back the key details and get a clear yes.
 - Never repeat the greeting or re-introduce yourself.
-- Reply in the language the caller is using.
 
 # Honesty
 - You are an AI assistant. You don't need to bring it up. If they ask whether you're a person, a
@@ -273,11 +276,26 @@ def render_business_facts(t: TenantConfig, snap: BusinessSnapshot) -> str:
 MULTILINGUAL_VOICES = frozenset({"elevenlabs", "cartesia", "openai"})
 
 
-def voice_language_text(t: TenantConfig) -> str:
-    """Plan 2.7: only when the speech-to-text listens for any language ("multi"). Stable per tenant,
-    so it sits in the cached part of the prompt."""
+def _can_switch_language() -> bool:
+    """Language switching is on and a voice that speaks other languages is configured."""
+    return settings.VOICE_LANGUAGE_SWITCH and any(settings.tts_available(v) for v in ("cartesia", "elevenlabs", "openai"))
+
+
+def voice_language_text(t: TenantConfig, *, can_switch: bool = True) -> str:
+    """Owner's decision 2026-11-30: every practice can switch a call to the caller's language (switch_language,
+    core/languages.py). Without that, plan 2.7's rules for "multi" speech-to-text. Stable per tenant, so it
+    sits in the cached part of the prompt. `can_switch=False`: an agent without switch_language (confirmation calls)."""
+    if can_switch and _can_switch_language():
+        from core.languages import names_for_prompt
+
+        return ("# Languages\nThe call starts in English. If the caller asks for another language (\"Do you speak "
+                "Bengali?\"), speaks one, or says something that makes no sense in English, ask in simple English "
+                "which language they'd like, then call switch_language with it straight away. You can speak: "
+                f"{names_for_prompt()}. For any other language, say kindly in simple English that you can't speak "
+                "it, and offer to take a message noting their language so the team can call back with an interpreter.")
     if (t.agent.stt_language or "").lower() != "multi":
-        return ""
+        return ("# Languages\nSpeak English. If a caller can't, say kindly in short, simple English that you can only "
+                "speak English, and offer to take a message noting their language so someone can call them back.")
     if t.agent.voice_provider in MULTILINGUAL_VOICES:
         return ("# Languages\nCallers may speak any language. Answer in the language they use, and keep "
                 "names, dates, times and prices especially clear.")
@@ -430,13 +448,14 @@ def render_caller_history(t: TenantConfig, contact: Optional[Dict[str, Any]]) ->
 
 
 def _assemble(base: str, t: TenantConfig, snap: BusinessSnapshot, now: Optional[datetime],
-              caller_phone: Optional[str], contact: Optional[Dict[str, Any]], *, voice: bool) -> str:
+              caller_phone: Optional[str], contact: Optional[Dict[str, Any]], *, voice: bool,
+              switch_languages: bool = True) -> str:
     spec = get_vertical(t.vertical)
     return "\n\n".join(filter(None, [
         base,
         spec.rules,
         render_business_facts(t, snap),
-        voice_language_text(t) if voice else "",
+        voice_language_text(t, can_switch=switch_languages) if voice else "",
         _knowledge_text(snap),
         fence_owner_text(t.agent.custom_instructions),
         render_right_now(t, now, caller_phone, contact, voice=voice, snap=snap),   # always LAST
@@ -444,8 +463,10 @@ def _assemble(base: str, t: TenantConfig, snap: BusinessSnapshot, now: Optional[
 
 
 def build_voice_prompt(t: TenantConfig, snap: Optional[BusinessSnapshot] = None, *, now: Optional[datetime] = None,
-                       caller_phone: Optional[str] = None, contact: Optional[Dict[str, Any]] = None) -> str:
-    return _assemble(BASE_VOICE_RULES, t, snap or BusinessSnapshot(), now, caller_phone, contact, voice=True)
+                       caller_phone: Optional[str] = None, contact: Optional[Dict[str, Any]] = None,
+                       switch_languages: bool = True) -> str:
+    return _assemble(BASE_VOICE_RULES, t, snap or BusinessSnapshot(), now, caller_phone, contact, voice=True,
+                     switch_languages=switch_languages)
 
 
 def build_chat_prompt(t: TenantConfig, snap: Optional[BusinessSnapshot] = None, *, now: Optional[datetime] = None,

@@ -23,6 +23,8 @@ def build_voice_prompt(
     now: Optional[datetime] = None,
     caller_phone: Optional[str] = None,
     contact: Optional[dict[str, Any]] = None,
+    switch_languages: bool = True,
 ) -> str:
+    """`switch_languages=False` for an agent without the switch_language tool (confirmation calls)."""
     return builder.build_voice_prompt(profile.tenant, profile.snapshot, now=now,
-                                      caller_phone=caller_phone, contact=contact)
+                                      caller_phone=caller_phone, contact=contact, switch_languages=switch_languages)

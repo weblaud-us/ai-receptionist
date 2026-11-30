@@ -207,8 +207,20 @@ class Settings(BaseSettings):
     VOICE_LLM_FALLBACK_MODEL:   str   = Field(default="claude-haiku-5-5")
     VOICE_STT_FALLBACK:         bool  = Field(default=True)  # OpenAI speech-to-text behind Deepgram
     VOICE_STT_PROVIDER:         Literal["deepgram", "openai"] = Field(default="deepgram")
-    VOICE_STT_MODEL:            str = Field(default="nova-3")
+    # English speech-to-text. flux-general-en = Deepgram Flux (all English accents; it also decides when the
+    # caller has finished, instead of LiveKit's turn model). nova-3 = the previous setup (language per practice,
+    # LiveKit turn model). Calls switched to another language always use nova-3 in that language.
+    VOICE_STT_MODEL:            str = Field(default="flux-general-en")
+    # Flux end of turn: how sure it must be that the caller has finished (0.5–0.9; higher waits more for
+    # people who pause mid-sentence), when to start preparing a reply early (0.3–0.9, ≤ the threshold),
+    # and the longest silence before the turn ends anyway.
+    VOICE_FLUX_EOT_THRESHOLD:   float = Field(default=0.8, ge=0.5, le=0.9)
+    VOICE_FLUX_EAGER_EOT:       float = Field(default=0.5, ge=0.3, le=0.9)
+    VOICE_FLUX_EOT_TIMEOUT_MS:  int   = Field(default=3000, ge=500, le=10000)
     VOICE_LANGUAGE:             str = Field(default="en-US")  # STT language; "multi" = code-switching
+    # A caller who asks for another language (or can't use English) gets it for the rest of the call:
+    # speech-to-text and voice switch to it (agent/language.py). false = English only, take a message.
+    VOICE_LANGUAGE_SWITCH:      bool = Field(default=True)
     # Voice (TTS). VOICE_TTS_PROVIDER is tried first, then VOICE_TTS_FALLBACKS in order; a provider
     # without a key / URL is skipped. Names: elevenlabs | cartesia | deepgram | kokoro | openai.
     # Cartesia Sonic-3 is the platform's voice; Deepgram Aura (same key as the STT) is the fallback.

@@ -55,6 +55,9 @@ DEMO_PRICES: Dict[str, Dict[str, tuple[int, str]]] = {
            "Emergency appointment": (8500, "from £85"), "Implant consultation": (7500, "£75"),
            "Invisalign consultation": (0, "free"), "Cosmetic consultation": (7500, "£75")},
 }
+# The demo practices try the stronger model first (owner, 2026-11-30); everyone else stays on VOICE_LLM_MODEL
+# until the two are compared on real test calls.
+DEMO_LLM_MODEL = "gpt-4.1"
 DEMO_NOTE = ("This is a live demo of an AI receptionist for dental practices, and the practice is fictional. "
              "Treat the caller as a patient, but if they ask what you are or how you work, say you're the demo "
              "of an AI receptionist that answers a practice's phone, books into its diary and takes messages.")
@@ -69,7 +72,8 @@ def settings_for(demo: Dict[str, Any], max_concurrent: int) -> Dict[str, Any]:
         "hours": ALWAYS_OPEN,
         "dental": demo["dental"],
         "address": demo["address"],
-        "agent": {"name": "Ava", "max_call_minutes": max(1, -(-settings.WEB_DEMO_MAX_SECONDS // 60)),
+        "agent": {"name": "Ava", "llm_model": DEMO_LLM_MODEL,
+                  "max_call_minutes": max(1, -(-settings.WEB_DEMO_MAX_SECONDS // 60)),
                   "custom_instructions": DEMO_NOTE, "transcript_retention_days": settings.WEB_DEMO_TRANSCRIPT_DAYS},
         "notifications": {"owner_email": "", "owner_phone": "", "owner_whatsapp": "", "on_new_booking": [],
                           "on_message": [], "on_urgent": [], "daily_digest": False, "monthly_report": False,

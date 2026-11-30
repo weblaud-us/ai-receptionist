@@ -14,6 +14,9 @@ memory — nothing here runs between the caller speaking and the agent answering
 from __future__ import annotations
 
 import logging
+import re
+import time
+from collections import Counter
 from typing import Any, Callable
 
 from agent.state import CallState
@@ -28,6 +31,26 @@ logger = logging.getLogger(__name__)
 
 LIVEKIT_LOGGER = "livekit.agents"
 STARVED_CPU_SHARE = 0.2          # used under 20 % of the stall on the CPU: something else had the machine
+MAX_STALL_DETAILS = 10           # per call, on the call document (`audio_stall_details`)
+_FRAME_RE = re.compile(r'File "([^"]+)", line (\d+), in ([^\s]+)')
+_OUR_CODE = ("agent", "core", "routers", "database", "jobs", "utils")
+
+
+def _where(stack: Any) -> tuple[str, str]:
+    """(innermost frame, innermost frame in our own code) from LiveKit's sampled stack, as "file.py:12 fn"."""
+    frames = _FRAME_RE.findall(stack) if isinstance(stack, str) else []
+    if not frames:
+        return "", ""
+
+    def fmt(frame: tuple[str, str, str]) -> str:
+        path = frame[0].replace("\\", "/")
+        parts = path.split("/")
+        short = "/".join(parts[-2:]) if len(parts) > 1 else path
+        return f"{short}:{frame[1]} {frame[2]}"
+
+    ours = next((f for f in reversed(frames)
+                 if "site-packages" not in f[0] and any(f"/{d}/" in f[0].replace("\\", "/") for d in _OUR_CODE)), None)
+    return fmt(frames[-1]), fmt(ours) if ours else ""
 
 
 class StallCounter(logging.Handler):
@@ -47,8 +70,35 @@ class StallCounter(logging.Handler):
         s.audio_stalls += 1
         s.audio_stall_max_ms = max(s.audio_stall_max_ms, ms)
         cpu = getattr(record, "cpu_time", None)
-        if isinstance(cpu, (int, float)) and cpu < STARVED_CPU_SHARE * duration:
+        starved = isinstance(cpu, (int, float)) and cpu < STARVED_CPU_SHARE * duration
+        if starved:
             s.audio_stalls_starved += 1
+        details = getattr(s, "audio_stall_details", None)
+        if isinstance(details, list) and len(details) < MAX_STALL_DETAILS:
+            at, ours = _where(getattr(record, "stack", None))
+            gc_time = getattr(record, "gc_time", None)
+            started = getattr(s, "started_monotonic", None)
+            detail: dict[str, Any] = {
+                # seconds into the call
+                "t_s": round(time.monotonic() - started, 1) if isinstance(started, (int, float)) else None,
+                "ms": ms,
+                "cpu_ms": int(cpu * 1000) if isinstance(cpu, (int, float)) else None,
+                "gc_ms": int(gc_time * 1000) if isinstance(gc_time, (int, float)) else None,
+                "starved": starved,
+            }
+            for key, value in (("import", getattr(record, "import", None)), ("task", getattr(record, "task", None)),
+                               ("at", at), ("ours", ours)):
+                if value:
+                    detail[key] = str(value)[:160]
+            details.append(detail)
+
+
+def top_stall_location(details: list[dict[str, Any]]) -> str:
+    """The most common place the loop was stuck (an import, our own line, or the innermost frame)."""
+    places = [d.get("import") and f"importing {d['import']}" or d.get("ours") or d.get("at") or ""
+              for d in details]
+    places = [p for p in places if p]
+    return Counter(places).most_common(1)[0][0] if places else ""
 
 
 def attach_stall_counter(state: CallState, min_ms: int) -> Callable[[], None]:
@@ -65,8 +115,10 @@ def attach_stall_counter(state: CallState, min_ms: int) -> Callable[[], None]:
         if state.audio_stalls:
             cause = ("the machine was overloaded" if state.audio_stalls_starved * 2 >= state.audio_stalls
                      else "slow work on the agent's event loop")
-            logger.warning("Call %s had %d audio stall(s), the longest %d ms (%s): the caller may have heard "
-                           "the voice stutter", state.call_id, state.audio_stalls, state.audio_stall_max_ms, cause)
+            where = top_stall_location(getattr(state, "audio_stall_details", None) or [])
+            logger.warning("Call %s had %d audio stall(s), the longest %d ms (%s%s): the caller may have heard "
+                           "the voice stutter", state.call_id, state.audio_stalls, state.audio_stall_max_ms, cause,
+                           f", mostly at {where}" if where else "")
     return detach
 
 _KIND_BY_ERROR_TYPE = {"llm_error": "llm", "stt_error": "stt", "tts_error": "tts",

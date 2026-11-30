@@ -80,6 +80,11 @@ def pick(name: str, used: list[str], rng: Optional[random.Random] = None) -> Opt
 
 
 def speaks_english(state: Any) -> bool:
+    """True while the call is in English: the language it switched to (CallState.language), else the
+    practice's own. Checked when a sound or line is about to play, so a switch mid-call takes effect."""
+    switched = getattr(state, "language", "")
+    if isinstance(switched, str) and switched:
+        return switched.lower().startswith("en")
     profile = getattr(state, "profile", None)
     lang = str(getattr(profile, "tts_language", "") or getattr(profile, "language", "") or "en")
     return lang.lower().startswith("en")
@@ -98,7 +103,7 @@ def source_for(name: str, state: Any) -> Optional[Callable[[int], Optional[str]]
             pass
 
     def source(step: int) -> Optional[str]:
-        return pick(name, used)
+        return pick(name, used) if speaks_english(state) else None
 
     return source
 

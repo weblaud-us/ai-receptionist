@@ -4,8 +4,11 @@ The receptionist Agent (Roadmap Tasks 1.5–1.7).
 - Greeting: played from the pre-rendered cache (agent/greeting.py), interruptible, added to the
   chat context so the model knows it already greeted.
 - Speech clean-up: tts_node strips symbols/URLs from the LLM stream before TTS.
-- Voice-only tools: end_call and transfer_to_human need the LiveKit call itself. All business
-  tools come from core.tools.registry via agent/tools.py.
+- Voice-only tools: end_call, transfer_to_human and switch_language need the LiveKit call itself. All
+  business tools come from core.tools.registry via agent/tools.py.
+- Languages (owner, 2026-11-30): switch_language hands the call to a ReceptionistAgent in that language,
+  with its own speech-to-text, voice and turn detection (core/languages.py); "English" switches back.
+- A turn that is only "so…" / "um…" gets no reply: the caller is still finding their words.
 - Silence: "are you still there?", then a polite goodbye if the line stays quiet.
 """
 
@@ -18,17 +21,19 @@ import re
 from typing import Any, AsyncIterable, Optional
 
 from livekit import api, rtc
-from livekit.agents import Agent, ModelSettings, RunContext, function_tool, get_job_context
+from livekit.agents import Agent, ModelSettings, RunContext, StopResponse, function_tool, get_job_context
 from livekit.agents import llm as lk_llm
 
 from agent import greeting
 from agent import transfer as warm
+from agent.fillers import speaks_english
 from agent.prompt import build_voice_prompt
-from agent.session_factory import spoken_voice
+from agent.session_factory import build_stt, build_tts, spoken_voice, turn_handling
 from agent.speech import HesitationLimiter, clean_stream, honesty_counter, pronouncer
 from agent.state import CallState
 from agent.tools import shared_tools
 from config import settings
+from core import languages
 from core.phone import mask_phone
 from core.tools.hotel import run_in_background
 
@@ -39,8 +44,37 @@ HISTORY_WAIT_S = 1.0          # the caller's first reply waits at most this long
 
 # The caller clearly wants to go. English only; other languages rely on the "you asked, they answered" check.
 _CLOSERS = re.compile(r"\b(bye|goodbye|cheerio|ta-ra|that'?s all|that'?s it|that'?s everything|nothing else|"
-                      r"no thanks|no thank you|all good|all sorted|i'?m done|i'?m good)\b", re.I)
+                      # speech-to-text punctuates "No. Thank you." / "No, thanks."
+                      r"no[\s,.!-]*thanks|no[\s,.!-]*thank you|all good|all sorted|i'?m done|i'?m good)\b", re.I)
 END_CALL_TOO_SOON = "Don't hang up yet. Ask if there's anything else you can help with, and wait for their answer."
+
+# A turn made only of these is someone finding their words ("So…", "Um, and…"): wait, don't answer.
+_FILLER_WORDS = frozenset({"so", "um", "umm", "uh", "uhh", "uhm", "er", "erm", "hmm", "hm", "mm", "and", "but",
+                           "well", "like", "okay", "ok", "right", "yeah"})
+_TRAILING_FILLERS = frozenset({"so", "um", "umm", "uh", "uhh", "uhm", "er", "erm", "hmm", "hm", "mm", "and", "but",
+                               "well", "like"})
+FILLER_NUDGE_AFTER_S = 4.0
+FILLER_NUDGE = ("The caller started to say something and stopped. Invite them to go on in two or three warm "
+                "words, like \"Go ahead\" or \"Sorry, go on\". Nothing else.")
+
+
+def is_filler_only(text: str) -> bool:
+    """True for "So…", "Um", "Okay so", "And um": the caller paused mid-thought. "Okay." alone is an answer,
+    and "So?" a question, so neither counts."""
+    text = (text or "").strip()
+    if not text or text.endswith("?"):
+        return False
+    words = re.findall(r"[a-z']+", text.lower())
+    return 0 < len(words) <= 3 and all(w in _FILLER_WORDS for w in words) and words[-1] in _TRAILING_FILLERS
+
+
+def _switch_prompt(lang: languages.Language) -> str:
+    """Added to the instructions of a call switched to `lang`."""
+    return (f"# Language now: {lang.name}\nThe caller chose {lang.name} ({lang.native}). From now on speak only "
+            f"{lang.name}: simple, warm and polite, the way a local receptionist would. Keep the practice's name "
+            "and people's names as they are, and say dates, times and prices clearly. All the rules above still "
+            "apply in this language: in particular, never name a medicine, a dose or a diagnosis; say the dentist "
+            "will advise them. If they want English again, call switch_language with English.")
 
 
 def _messages(chat_ctx: Any) -> list[Any]:
@@ -102,20 +136,45 @@ async def hang_up(reason: str) -> None:
 
 
 class ReceptionistAgent(Agent):
-    def __init__(self, state: CallState) -> None:
-        super().__init__(
-            instructions=build_voice_prompt(state.profile, caller_phone=state.caller_phone),
-            tools=shared_tools(state.profile),
-        )
+    """The receptionist for one call. `language` (a code from core/languages.py) builds it for a call switched
+    to that language: its own speech-to-text, voice and turn detection, and a prompt that says so. `resumed`:
+    it takes over a call already under way (switch_language), so it doesn't greet again."""
+
+    def __init__(self, state: CallState, *, language: str = "", chat_ctx: Optional[lk_llm.ChatContext] = None,
+                 resumed: bool = False, vad: Any = None) -> None:
         self.state = state
+        self.language = "" if languages.is_english(language) else language
+        extra: dict[str, Any] = {}
+        if chat_ctx is not None:
+            extra["chat_ctx"] = chat_ctx
+        if self.language:
+            p = state.profile
+            extra.update(stt=build_stt(p, vad, language=self.language),
+                         tts=build_tts(p, language=self.language),
+                         turn_handling=turn_handling(p, getattr(state, "channel", "phone"), language=self.language))
+        super().__init__(instructions=self._prompt(), tools=shared_tools(state.profile), **extra)
+        self.resumed = resumed
         self.history_task: Optional[asyncio.Future[Any]] = None   # caller lookup, started by the worker
-        self._waited_for_history = False
+        self._waited_for_history = resumed                        # a resumed call already has its history
         self._say_as = pronouncer(state.profile.tenant.agent.pronunciations)   # "say it like this"
         self._hesitations = HesitationLimiter()                                # an "um" now and then, not every reply
+        self._user_turns = 0
+        self._nudge: Optional[asyncio.TimerHandle] = None
+
+    def _prompt(self) -> str:
+        prompt = build_voice_prompt(self.state.profile, caller_phone=self.state.caller_phone, contact=self.state.contact)
+        lang = languages.find(self.language) if self.language else None
+        return f"{prompt}\n\n{_switch_prompt(lang)}" if lang else prompt
 
     # ── Greeting ────────────────────────────────────────────────────────
 
     async def on_enter(self) -> None:
+        if self.resumed:                          # switch_language: carry on in the new language, no greeting
+            name = languages.display_name(self.language or "en")
+            self.session.generate_reply(instructions=(
+                f"Say, in {name}, in one short sentence, that you can carry on in {name}; then continue helping "
+                "from where you were. Don't greet them again."))
+            return
         text = self.state.profile.greeting_for(self.state.started_at)
         tts = self.session.tts
         if tts is None:
@@ -135,13 +194,35 @@ class ReceptionistAgent(Agent):
 
     async def refresh_instructions(self) -> None:
         """Rebuild the prompt once caller history has loaded (only the tail changes)."""
-        await self.update_instructions(build_voice_prompt(
-            self.state.profile, caller_phone=self.state.caller_phone, contact=self.state.contact))
+        await self.update_instructions(self._prompt())
+
+    def _cancel_nudge(self) -> None:
+        if self._nudge is not None:
+            self._nudge.cancel()
+            self._nudge = None
+
+    def _nudge_if_still_quiet(self, turn: int) -> None:
+        """A few seconds after "So…" with nothing more: invite them to go on, like a person would."""
+        self._nudge = None
+        session = self.session
+        if (self._user_turns != turn or getattr(session, "agent_state", "") != "listening"
+                or getattr(session, "user_state", "") == "speaking"):
+            return
+        session.generate_reply(instructions=FILLER_NUDGE)
 
     async def on_user_turn_completed(self, turn_ctx: lk_llm.ChatContext, new_message: lk_llm.ChatMessage) -> None:
-        """The caller's first reply waits up to HISTORY_WAIT_S for their history, so the answer can
+        """A turn that is only "So…" / "um" gets no reply (they're finding their words), and a nudge if they
+        stay quiet. The caller's first reply waits up to HISTORY_WAIT_S for their history, so the answer can
         already use it. The reply works on a copy of the chat made before this hook runs, so the
         new instructions go into that copy too."""
+        self._user_turns += 1
+        self._cancel_nudge()
+        if speaks_english(self.state) and is_filler_only(new_message.text_content or ""):
+            turn = self._user_turns
+            with contextlib.suppress(RuntimeError):
+                self._nudge = asyncio.get_running_loop().call_later(
+                    FILLER_NUDGE_AFTER_S, self._nudge_if_still_quiet, turn)
+            raise StopResponse()
         task = self.history_task
         if self._waited_for_history or task is None:
             return
@@ -161,7 +242,7 @@ class ReceptionistAgent(Agent):
     def tts_node(self, text: AsyncIterable[str], model_settings: ModelSettings) -> Any:
         return Agent.default.tts_node(
             self, clean_stream(text, on_guard=self._guard_hit, on_honesty=honesty_counter(self.state), say_as=self._say_as,
-                               hesitations=self._hesitations),
+                               hesitations=self._hesitations, english=languages.is_english(self.state.speaking_language)),
             model_settings)
 
     def _guard_hit(self, matched: str) -> None:
@@ -183,6 +264,44 @@ class ReceptionistAgent(Agent):
             return None
         await hang_up("agent_hangup")
         return None
+
+    @function_tool()
+    async def switch_language(self, context: RunContext, language: str) -> Any:
+        """Carry on the call in another language. Use it when the caller asks for a language ("Do you speak
+        Bengali?"), or speaks one and isn't comfortable in English. Use "English" to switch back.
+
+        Args:
+            language: The language's English name, e.g. "Bengali", "Mandarin", "Arabic", "Vietnamese", "English".
+        """
+        return self.switch_to(language, vad=getattr(context.session, "vad", None))
+
+    def switch_to(self, language: str, *, vad: Any = None) -> Any:
+        """The new agent to hand the call to, or what to tell the model when there's no switch (framework-free)."""
+        wanted = " ".join(str(language or "").split())[:40] or "that language"
+        if not settings.VOICE_LANGUAGE_SWITCH:
+            return (f"You can only speak English on this line. Say so kindly in simple English, and offer to take a "
+                    f"message noting they speak {wanted}, so the team can call back with an interpreter.")
+        lang = languages.find(wanted)
+        if lang is None:
+            return (f"You can't speak {wanted}. Say so kindly in simple English, help in simple English if they can "
+                    f"follow, or offer to take a message noting they speak {wanted}, so the team can call back with "
+                    "an interpreter.")
+        current = self.state.speaking_language
+        if lang.code == current or (languages.is_english(lang.code) and languages.is_english(current)):
+            return f"The call is already in {lang.name}. Carry on in {lang.name}."
+        try:
+            agent = ReceptionistAgent(self.state, language=lang.code, chat_ctx=self.chat_ctx.copy(exclude_instructions=True),
+                                      resumed=True, vad=vad)
+        except Exception:
+            logger.warning("Call %s: couldn't switch to %s", self.state.call_id, lang.code, exc_info=True)
+            return (f"Your voice can't speak {lang.name} right now. Say so kindly in simple English and offer to take "
+                    f"a message noting they speak {lang.name}, so the team can call back.")
+        if not self.state.languages:
+            self.state.languages.append(current)
+        self.state.languages.append(lang.code)
+        self.state.language = lang.code
+        logger.info("Call %s switched to %s", self.state.call_id, lang.code)
+        return agent
 
     @function_tool()
     async def transfer_to_human(self, context: RunContext, reason: str) -> str:

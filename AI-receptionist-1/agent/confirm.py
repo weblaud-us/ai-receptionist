@@ -23,7 +23,7 @@ from livekit import api
 from livekit.agents import AMD, Agent, JobContext, RunContext, function_tool, get_job_context, room_io
 from livekit.plugins import openai as lk_openai
 
-from agent import humanize
+from agent import humanize, voice_health
 from agent.health import attach_provider_health, attach_stall_counter
 from agent.persistence import CallRecorder
 from agent.profile import resolve_profile
@@ -64,7 +64,7 @@ class ConfirmAgent(Agent):
     def __init__(self, state: ConfirmCallState, when: str) -> None:
         profile = state.profile
         tools = [t for t in shared_tools(profile) if getattr(getattr(t, "info", None), "name", "") in TOOLS]
-        prompt = build_voice_prompt(profile, caller_phone=state.caller_phone)
+        prompt = build_voice_prompt(profile, caller_phone=state.caller_phone, switch_languages=False)
         super().__init__(instructions=prompt + "\n\n" + cc.instructions(business=profile.business_name, when=when),
                          tools=tools)
         self.state = state
@@ -120,6 +120,7 @@ async def run_confirmation(ctx: JobContext, meta: Dict[str, Any]) -> None:
     state = ConfirmCallState(call_id=ctx.room.name, profile=profile, channel="phone", direction="outbound",
                              caller_phone=appt["phone"], dialed_number=str(meta.get("from") or ""),
                              sip_trunk_id=trunk, appointment_id=appointment_id)
+    await voice_health.load()                 # a voice out of credits is skipped: one voice per call
     session = build_session(ctx.proc.userdata, state)
     attach_telemetry(session, state)
     attach_provider_health(session, state)

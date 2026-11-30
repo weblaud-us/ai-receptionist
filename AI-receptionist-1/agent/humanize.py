@@ -207,6 +207,8 @@ class PauseFiller:
             return
         if getattr(self._state, "human_in_control", False):      # a person took the call over
             return
+        if not speaks_english(self._state):           # the clips are English; the call switched language
+            return
         if self._turn - self._fired_turn < 2:         # once a turn, and never two turns in a row
             return
         text = self._clips.pick(THINKING)
@@ -250,7 +252,7 @@ class Backchanneler:
         if getattr(self._state, "human_in_control", False):      # a person is talking to them now
             return
         language = str(getattr(ev, "language", "") or "")
-        if language and not language.lower().startswith("en"):
+        if (language and not language.lower().startswith("en")) or not speaks_english(self._state):
             return
         if self._talk_started is None or now - self._talk_started < BACKCHANNEL_MIN_TALK_S:
             return

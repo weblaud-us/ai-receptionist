@@ -140,15 +140,24 @@ def test_the_code_default_voice_matches_the_au_uk_setup():
 
 # ── 2.7 callers in other languages ─────────────────────────────────────────
 
-def test_language_rule_follows_the_voice():
+def test_language_rule_follows_the_voice(monkeypatch):
     from core.prompts.builder import build_chat_prompt, build_voice_prompt
 
     t = _dental()
-    assert "# Languages" not in build_voice_prompt(t)                       # English-only STT: no rule
+    # Every practice can switch a call to the caller's language (owner, 2026-11-30).
+    switching = build_voice_prompt(t).split("# Languages")[1]
+    assert "switch_language" in switching and "Bengali" in switching and "interpreter" in switching
+    # An agent without the tool (confirmation calls): English, with a message offered.
+    no_tool = build_voice_prompt(t, switch_languages=False)
+    assert "switch_language" not in no_tool and "can only speak English" in no_tool
+    assert "# Languages" not in build_chat_prompt(t)                        # WhatsApp text has no voice limit
+
+    # Switching off: plan 2.7's rules, by speech-to-text and voice.
+    monkeypatch.setattr(settings, "VOICE_LANGUAGE_SWITCH", False)
+    assert "can only speak English" in build_voice_prompt(t)
     t.agent.stt_language = "multi"
     t.agent.voice_provider = "elevenlabs"
     assert "Answer in the language they use" in build_voice_prompt(t)
     t.agent.voice_provider = "deepgram"
     english_only = build_voice_prompt(t)
     assert "can only speak English" in english_only and "take_message" in english_only.split("# Languages")[1]
-    assert "# Languages" not in build_chat_prompt(t)                        # WhatsApp text has no voice limit

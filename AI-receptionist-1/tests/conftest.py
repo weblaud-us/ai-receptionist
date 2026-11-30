@@ -44,6 +44,9 @@ _TEST_ENV = {
     "CARTESIA_API_KEY": "",
     "KOKORO_BASE_URL": "",
     "VOICE_TTS_FALLBACKS": "elevenlabs,cartesia,deepgram,kokoro,openai",
+    "VOICE_STT_MODEL": "flux-general-en",      # the default; a local .env may still say nova-3
+    "VOICE_LANGUAGE_SWITCH": "true",
+    "CARTESIA_MODEL": "sonic-3",
     "TRANSFER_PHONE_NUMBER": "",
     "TRANSFER_HOURS": "",
     "OWNER_NOTIFY_WHATSAPP": "",

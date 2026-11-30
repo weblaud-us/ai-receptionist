@@ -74,7 +74,7 @@ async def test_slow_tools_run_inside_a_filler_and_fast_ones_dont(db):
 def test_agent_has_voice_only_tools_and_prompt():
     agent = ReceptionistAgent(_state())
     names = {_name(t) for t in agent.tools}
-    assert {"end_call", "transfer_to_human", "create_booking", "take_message"} <= names
+    assert {"end_call", "transfer_to_human", "switch_language", "create_booking", "take_message"} <= names
     assert "You are an AI assistant" in agent.instructions
 
 
@@ -85,6 +85,8 @@ async def test_stt_falls_back_to_openai_without_deepgram(monkeypatch):
     monkeypatch.setattr(settings, "DEEPGRAM_API_KEY", "")
     assert isinstance(session_factory.build_stt(load_profile()), lk_openai.STT)
     monkeypatch.setattr(settings, "DEEPGRAM_API_KEY", "dg-test")
+    assert isinstance(session_factory.build_stt(load_profile()), deepgram.STTv2)       # Flux, the default
+    monkeypatch.setattr(settings, "VOICE_STT_MODEL", "nova-3")
     assert isinstance(session_factory.build_stt(load_profile()), deepgram.STT)
 
 
@@ -305,9 +307,9 @@ async def test_stt_falls_back_to_openai_when_deepgram_fails(monkeypatch):
     monkeypatch.setattr(settings, "VOICE_STT_FALLBACK", True)
     stt = session_factory.build_stt(load_profile(), silero.VAD.load())
     assert isinstance(stt, lk_stt.FallbackAdapter)
-    assert isinstance(stt._stt_instances[0], deepgram.STT)
+    assert isinstance(stt._stt_instances[0], deepgram.STTv2)
     monkeypatch.setattr(settings, "VOICE_STT_FALLBACK", False)
-    assert isinstance(session_factory.build_stt(load_profile(), silero.VAD.load()), deepgram.STT)
+    assert isinstance(session_factory.build_stt(load_profile(), silero.VAD.load()), deepgram.STTv2)
 
 
 async def test_provider_health_is_recorded_from_a_real_session(monkeypatch):
@@ -571,3 +573,127 @@ async def test_confirming_records_the_outcome():
     assert status_for(state) == "no_decision"
     await agent.confirm_appointment(None)
     assert state.confirmed and status_for(state) == "confirmed"
+
+
+# ── 2026-11-30: Flux, language switching, filler turns, one voice per call ────
+
+def test_flux_listens_to_english_and_decides_the_end_of_turn(monkeypatch):
+    from livekit.plugins import deepgram
+
+    monkeypatch.setattr(settings, "DEEPGRAM_API_KEY", "dg-test")
+    monkeypatch.setattr(settings, "VOICE_STT_FALLBACK", False)
+    p = load_profile()
+    stt = session_factory.build_stt(p)
+    assert isinstance(stt, deepgram.STTv2) and stt._opts.model == "flux-general-en"
+    assert stt._opts.eot_threshold == settings.VOICE_FLUX_EOT_THRESHOLD == 0.8
+    assert stt._opts.eager_eot_threshold == 0.5 and stt._opts.eot_timeout_ms == 3000
+    assert list(stt._opts.keyterm) == list(p.keyterms)
+    th = session_factory.turn_handling(p)
+    assert th["turn_detection"] == "stt" and th["endpointing"]["min_delay"] == 0.0     # Flux already waited
+    # Rollback: nova-3 and LiveKit's turn model, as before.
+    monkeypatch.setattr(settings, "VOICE_STT_MODEL", "nova-3")
+    assert isinstance(session_factory.build_stt(p), deepgram.STT)
+    th = session_factory.turn_handling(p)
+    assert th["turn_detection"] != "stt" and th["endpointing"]["min_delay"] == settings.VOICE_ENDPOINTING_MIN_DELAY
+
+
+def test_another_language_listens_with_nova_3_and_speaks_with_a_multilingual_voice(monkeypatch):
+    from livekit.agents import tts as lk_tts
+    from livekit.plugins import cartesia, deepgram
+    from livekit.plugins import openai as lk_openai
+
+    monkeypatch.setattr(settings, "DEEPGRAM_API_KEY", "dg-test")
+    monkeypatch.setattr(settings, "CARTESIA_API_KEY", "sk_car_test")
+    monkeypatch.setattr(settings, "VOICE_STT_FALLBACK", False)
+    p = load_profile()
+    stt = session_factory.build_stt(p, language="bn")
+    assert isinstance(stt, deepgram.STT) and stt._opts.language == "bn" and not stt._opts.keyterm
+    # English-only voices (Deepgram, Kokoro) are left out; OpenAI's speaks any language, so it's the backup.
+    assert session_factory.tts_chain(p, "bn") == ["cartesia", "openai"]
+    tts = session_factory.build_tts(p, language="bn")
+    assert isinstance(tts, lk_tts.FallbackAdapter)
+    main, backup = tts._tts_instances
+    assert isinstance(main, cartesia.TTS) and main._opts.language == "bn" and isinstance(backup, lk_openai.TTS)
+    th = session_factory.turn_handling(p, language="bn")
+    assert th["turn_detection"] != "stt" and th["endpointing"]["min_delay"] >= 0.5
+
+
+def test_a_voice_out_of_credits_is_skipped_so_the_call_keeps_one_voice(monkeypatch):
+    from agent import voice_health
+
+    monkeypatch.setattr(settings, "CARTESIA_API_KEY", "sk_car_test")
+    monkeypatch.setattr(settings, "DEEPGRAM_API_KEY", "dg-test")
+    monkeypatch.setattr(settings, "VOICE_TTS_FALLBACKS", "deepgram")
+    p = load_profile()
+    voice_health.reset()
+    try:
+        assert session_factory.tts_chain(p)[:2] == ["cartesia", "deepgram"]
+        voice_health.mark_down("cartesia", "402 Model credits limit reached")
+        assert session_factory.tts_chain(p)[0] == "deepgram"
+        assert session_factory.spoken_voice(p).startswith("deepgram:")         # the greeting is cached in it too
+        monkeypatch.setattr(settings, "DEEPGRAM_API_KEY", "")
+        monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+        assert session_factory.tts_chain(p) == ["cartesia"]                    # nothing else: try it anyway
+    finally:
+        voice_health.reset()
+
+
+def test_switch_language_hands_the_call_over_and_back():
+    from livekit.agents import tts as lk_tts
+
+    state = _state()
+    agent = ReceptionistAgent(state)
+    bengali = agent.switch_to("Bangla")
+    assert isinstance(bengali, ReceptionistAgent) and bengali.language == "bn" and bengali.resumed
+    assert state.language == "bn" and state.languages == ["en", "bn"] and state.speaking_language == "bn"
+    assert "# Language now: Bengali" in bengali.instructions and "বাংলা" in bengali.instructions
+    assert bengali.switch_to("Bengali").startswith("The call is already in Bengali")
+    english = bengali.switch_to("English")
+    assert isinstance(english, ReceptionistAgent) and english.language == "" and english.resumed
+    assert state.languages == ["en", "bn", "en"] and state.speaking_language == "en"
+    assert "# Language now" not in english.instructions
+    assert isinstance(bengali.tts, lk_tts.TTS)
+
+
+def test_switch_language_says_no_kindly_when_it_cant(monkeypatch):
+    state = _state()
+    agent = ReceptionistAgent(state)
+    refusal = agent.switch_to("Cantonese")
+    assert isinstance(refusal, str) and "can't speak Cantonese" in refusal and "message" in refusal
+    assert state.languages == [] and state.language == ""
+    monkeypatch.setattr(settings, "VOICE_LANGUAGE_SWITCH", False)
+    assert "only speak English" in agent.switch_to("Bengali")
+
+
+@pytest.mark.parametrize("text, filler", [
+    ("So", True), ("So…", True), ("Um,", True), ("Uh, and", True), ("Okay so", True), ("Well, um", True),
+    ("Okay.", False), ("So?", False), ("Hello?", False), ("No", False), ("Yes", False),
+    ("So I want to book a clean", False), ("", False),
+])
+def test_filler_only_turns(text, filler):
+    from agent.receptionist import is_filler_only
+
+    assert is_filler_only(text) is filler
+
+
+@pytest.mark.parametrize("said", ["No. Thank you.", "No, thanks.", "no thank you", "Bye!"])
+def test_punctuated_goodbyes_let_the_call_end(said):
+    from agent.receptionist import caller_ready_to_end
+
+    class Msg:
+        def __init__(self, role, text):
+            self.type, self.role, self.text_content, self.id = "message", role, text, text
+
+    ctx = type("Ctx", (), {"items": [Msg("assistant", "Are you still there? I'm here to help."), Msg("user", said)]})()
+    assert caller_ready_to_end(ctx)
+
+
+def test_call_document_has_languages_and_false_interruptions():
+    from agent.persistence import call_document
+
+    state = _state()
+    doc = call_document(state, final=False)
+    assert doc["languages"] == ["en"] and doc["false_interruptions"] == 0 and doc["audio_stall_details"] == []
+    state.languages, state.false_interruptions = ["en", "bn"], 2
+    doc = call_document(state, final=True)
+    assert doc["languages"] == ["en", "bn"] and doc["false_interruptions"] == 2

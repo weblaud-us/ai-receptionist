@@ -132,6 +132,9 @@ SPEC = VerticalSpec(
     ],
     keyterms=("Invisalign", "veneers", "composite bonding", "dental implant", "All-on-4", "zirconia",
               "root canal", "extraction", "hygienist", "HICAPS", "Bupa", "Medibank", "Denplan",
-              "periodontal", "crown", "CBCT"),
+              "periodontal", "crown", "CBCT",
+              # Everyday words callers use, misheard in a 2026-11-30 test ("whiten" → "hide in", "fees" → "rents")
+              "teeth whitening", "whitening", "fees", "price", "check-up and clean", "appointment", "toothache",
+              "filling", "health fund", "emergency"),
     facts=_facts,
 )

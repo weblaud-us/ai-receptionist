@@ -47,8 +47,22 @@ _PROMPT = (
     "Summarise this phone call between a business's AI receptionist and a caller for the business "
     "owner, in one or two plain sentences (at most 45 words). Say what the caller wanted and what "
     "happened (booked, message taken, transferred, question answered, nothing). Include names, "
-    "dates and times that were agreed. No preamble, no quotes, no markdown."
+    "dates and times that were agreed. Always write in English, whatever language the call was in. "
+    "No preamble, no quotes, no markdown."
 )
+
+
+def with_language_note(summary: Optional[str], languages: list[str]) -> Optional[str]:
+    """The staff need to know when a caller spoke another language (to call back with an interpreter), even if
+    the summary didn't say so: "… The caller spoke Bengali." English-only calls are unchanged."""
+    from core.languages import display_name, is_english
+
+    others = list(dict.fromkeys(display_name(code) for code in languages if code and not is_english(code)))
+    if not summary or not others:
+        return summary
+    if all(name.lower() in summary.lower() for name in others):
+        return summary
+    return f"{summary.rstrip()} The caller spoke {' and '.join(others)}."
 
 
 def heuristic_summary(outcome: Optional[str], tools_used: list[str], transcript: list[dict[str, Any]],

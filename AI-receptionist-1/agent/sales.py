@@ -52,7 +52,7 @@ from livekit.agents import (
 from livekit.agents import llm as lk_llm
 from livekit.plugins import openai as lk_openai
 
-from agent import fillers, humanize
+from agent import fillers, humanize, voice_health
 from agent.db import ensure_db
 from agent.health import attach_provider_health, attach_stall_counter
 from agent.persistence import CallRecorder
@@ -398,6 +398,7 @@ async def test_call(ctx: JobContext, test_id: str) -> None:
     sales = SalesContext(db=db, lead=lead, campaign=campaign, attempt_id="test", call_id=state.call_id,
                          tenant=profile.tenant, offer=offer, variant_id=doc.get("variant_id"), dry_run=True,
                          playbook={"lines": list(doc["playbook_lines"])} if doc.get("playbook_lines") else None)
+    await voice_health.load()                 # a voice out of credits is skipped: one voice per call
     session = build_session(ctx.proc.userdata, state)
     stop_counting_stalls = attach_stall_counter(state, settings.VOICE_STALL_WARN_MS)
     loop = asyncio.get_running_loop()
@@ -490,6 +491,7 @@ async def sales_caller(ctx: JobContext) -> None:
     sales.playbook, playbook_applied = await playbook.for_call(db, attempt, sales.offer)
     playbook_applied = playbook_applied and attempt.get("playbook_applied") is not False
 
+    await voice_health.load()                 # a voice out of credits is skipped: one voice per call
     session = build_session(ctx.proc.userdata, state)
     attach_telemetry(session, state)
     attach_provider_health(session, state)

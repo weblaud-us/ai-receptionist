@@ -59,10 +59,22 @@ class CallState:
     audio_stalls: int = 0
     audio_stall_max_ms: int = 0
     audio_stalls_starved: int = 0
+    # Where each stall happened (up to 10): seconds into the call, ms, CPU, GC, import, code line.
+    audio_stall_details: list[dict[str, Any]] = field(default_factory=list)
+    # The agent stopped for what turned out not to be the caller (echo, a cough, "mm-hmm"), then went on.
+    false_interruptions: int = 0
+    # The language the call is in now: "" = the practice's own; otherwise the code it switched to (core/languages.py).
+    language: str = ""
+    languages: list[str] = field(default_factory=list)     # every language used, in order (call document)
 
     @property
     def tenant_id(self) -> str:
         return self.profile.tenant.id
+
+    @property
+    def speaking_language(self) -> str:
+        """The language the agent speaks right now ("en", "bn"…)."""
+        return self.language or self.profile.tts_language or "en"
 
     def tool_context(self) -> ToolContext:
         tool_channel = "voice" if self.channel == "phone" else "browser"

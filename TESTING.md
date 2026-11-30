@@ -220,9 +220,22 @@ do it. So:
 - Give WSL more memory: in `%UserProfile%\.wslconfig` set `[wsl2]` `memory=10GB`, then `wsl --shutdown`.
 - Keep `LOG_LEVEL=INFO`. DEBUG prints every transcript and slows the call's event loop down.
 - Use headphones for browser calls: on laptop speakers the agent hears its own voice.
-- After a call, the worker logs `Call … had N audio stall(s)` when the machine was too busy, and the call
-  record has `audio_stalls`. Any stall means the stutter came from the machine. Judge the voice on a call
-  with 0 stalls, and make the final judgement on a real phone call.
+- After a call, the worker logs `Call … had N audio stall(s)` and the call record has `audio_stalls`.
+  `audio_stall_details` says where each one happened: `starved: true` means the machine was too busy;
+  otherwise `import` or `ours` names the module or our own line that blocked the call, so fix that.
+  `false_interruptions` counts the times the agent stopped for its own echo or a cough and then went on:
+  high on laptop speakers, near 0 on headphones. Judge the voice on a call with 0 stalls, and make the final
+  judgement on a real phone call.
+- `fallbacks: {"tts": 1}` on every call means the main voice is failing, often an account problem (Cartesia
+  out of credits). The worker logs `Voice provider … refused the request` and starts the next calls on the
+  backup voice for 10 minutes, so each call keeps one voice. Fix the account.
+
+**Speech-to-text and languages.** English calls use Deepgram Flux (`VOICE_STT_MODEL=flux-general-en`), which
+also decides when the caller has finished. `nova-3` brings back the previous setup. To test languages, say
+"Can we speak Bengali?" (or Mandarin, Arabic, Vietnamese…). Ava should carry on in it and keep booking. The
+call record then has `languages: ["en", "bn"]`, and the summary ends "The caller spoke Bengali." The table of
+languages is [core/languages.py](AI-receptionist-1/core/languages.py) (Cantonese, Urdu and Nepali aren't
+offered with sonic-3).
 
 **Call script.** Before a release, run the 20-call script in
 [PHASE_1_TESTING.md](docs/PHASE_1_TESTING.md#acceptance-checks-task-112c). It covers booking, a
