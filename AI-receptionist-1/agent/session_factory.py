@@ -4,7 +4,8 @@ Build the AgentSession for one call (Roadmap Tasks 1.3 and 1.4.b).
     STT  Deepgram Flux (English, all accents) or Nova-3 (VOICE_STT_MODEL; a call switched to another
          language uses Nova-3 in it)       (fallback: OpenAI gpt-4o-mini-transcribe)
     LLM  VOICE_LLM_MODEL, streamed, tools   (OpenAI; one warm client per process;
-                                             fallback: VOICE_LLM_FALLBACK_MODEL on Anthropic)
+                                             fallback: VOICE_LLM_FALLBACK_MODEL on Anthropic, started
+                                             alongside after VOICE_LLM_HEDGE_AFTER_S of silence)
     TTS  VOICE_TTS_PROVIDER, then VOICE_TTS_FALLBACKS (default Cartesia, then Deepgram Aura); a voice that
          refused with a credit / key error is skipped for a while (agent/voice_health.py)
     Turn Flux's own end of turn (English on Flux), else LiveKit turn detector; Silero VAD for barge-in
@@ -33,6 +34,7 @@ from livekit.plugins import cartesia, deepgram, elevenlabs
 from livekit.plugins import openai as lk_openai
 
 from agent import voice_health
+from agent.llm_race import HedgedFallbackAdapter
 from core.languages import is_english
 from agent.profile import VoiceProfile
 from agent.state import CallState
@@ -330,6 +332,10 @@ def build_llm(p: VoiceProfile) -> Any:
     if fallback is None:
         return primary
     # No retry on the failed LLM (the caller is waiting): go straight to the next one.
+    if settings.VOICE_LLM_HEDGE_AFTER_S > 0:
+        # A slow first token starts the fallback alongside, instead of 6 s of silence (agent/llm_race.py).
+        return HedgedFallbackAdapter([primary, fallback], hedge_after=settings.VOICE_LLM_HEDGE_AFTER_S,
+                                     attempt_timeout=LLM_ATTEMPT_TIMEOUT_S)
     return lk_llm.FallbackAdapter([primary, fallback], attempt_timeout=LLM_ATTEMPT_TIMEOUT_S)
 
 

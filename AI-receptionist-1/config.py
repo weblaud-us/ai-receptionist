@@ -205,6 +205,9 @@ class Settings(BaseSettings):
     # Fallbacks (Task 3.5): used automatically when the first provider fails mid-call.
     ANTHROPIC_API_KEY:          str   = Field(default="")   # empty = no fallback LLM
     VOICE_LLM_FALLBACK_MODEL:   str   = Field(default="claude-haiku-5-5")
+    # Seconds the first LLM may stay silent before the fallback starts alongside it (agent/llm_race.py);
+    # the first to answer speaks. 0 = only switch once the first has failed or timed out (6 s).
+    VOICE_LLM_HEDGE_AFTER_S:    float = Field(default=1.5, ge=0, le=6)
     VOICE_STT_FALLBACK:         bool  = Field(default=True)  # OpenAI speech-to-text behind Deepgram
     VOICE_STT_PROVIDER:         Literal["deepgram", "openai"] = Field(default="deepgram")
     # English speech-to-text. flux-general-en = Deepgram Flux (all English accents; it also decides when the

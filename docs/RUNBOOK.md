@@ -82,7 +82,7 @@ Settings changes in `/etc/receptionist/$E.env` take effect with `deploy/deploy.s
 
 | Down | What happens on its own | What you do |
 |---|---|---|
-| OpenAI (LLM) | Calls switch to `VOICE_LLM_FALLBACK_MODEL` within 6 s per turn, if `ANTHROPIC_API_KEY` is set | Nothing if the fallback works. No fallback key → calls fail; set the key now (RUNBOOK → Latency, step 2) |
+| OpenAI (LLM) | A turn on which OpenAI is silent for `VOICE_LLM_HEDGE_AFTER_S` (1.5 s) also asks `VOICE_LLM_FALLBACK_MODEL`, and the first answer speaks; an OpenAI error switches at once (hard limit 6 s). Needs `ANTHROPIC_API_KEY` | Nothing if the fallback works. No fallback key → calls fail; set the key now (RUNBOOK → Latency, step 2) |
 | Deepgram (STT) | Calls switch to OpenAI speech-to-text (slower) | Nothing; expect higher latency |
 | ElevenLabs / primary TTS | Next voice in `VOICE_TTS_FALLBACKS` takes over (sounds different) | If it lasts > 1 h, set `VOICE_TTS_PROVIDER` to the fallback so new calls start on it |
 | Twilio | Inbound calls don't reach us at all; SMS fails (reminders retry next tick) | Status page. Customers with forwarded numbers: their carrier's no-answer forward still rings them |
