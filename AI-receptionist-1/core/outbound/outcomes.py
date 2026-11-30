@@ -20,6 +20,7 @@ attempt, so a person correcting the outcome can lift it again.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Sequence
 
@@ -67,6 +68,22 @@ def amd_outcome(category: str) -> Optional[str]:
     if category == "machine-ivr":
         return "machine"
     return "uncertain"
+
+
+# What a call screener says (Google Call Screen, iOS Call Screening, an assistant on a business line).
+# LiveKit's detector files all of these under machine-ivr, and machine-ivr hangs up: without this check a lead
+# who screens unknown numbers is hung up on at every attempt and never reached.
+_SCREENER_RE = re.compile(
+    r"\b(?:state|say|record|tell me) your name|\b(?:the )?reason for (?:your |the )?call|"
+    r"\bwhat (?:you're|you are|this is) calling about|\bwhy (?:you're|you are) calling|\bwho(?:'s| is) calling|"
+    r"\bscreen(?:ing|ed)?\b|\bgoogle assistant|\bcall assist|"
+    r"\bsee if (?:this person|they(?:'re| are)|he(?:'s| is)|she(?:'s| is)|the person)(?: is)? available|"
+    r"\bstay on the line|\bget you connected", re.I)
+
+
+def is_call_screener(category: str, transcript: str) -> bool:
+    """The detector heard a screener asking who's calling, rather than a phone menu or voicemail."""
+    return category == "machine-ivr" and bool(_SCREENER_RE.search(transcript or ""))
 
 
 def hang_up_on_amd(category: str, *, human_assisted: bool, consented: bool) -> Optional[str]:

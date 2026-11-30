@@ -97,6 +97,26 @@ class SalesCallState(CallState):
     detail: str = ""
     human_in_control: bool = False           # a person took over, or a human_assisted call
     ended_by: Optional[str] = None           # agent | prospect | system: who ended the call first
+    screened: bool = False                   # a call screener answered first and we gave our name
+
+
+SCREENER_WAIT_S = 25.0       # after our name: how long the person may take to pick up from the screener
+
+
+async def _past_the_screener(session: Any, state: SalesCallState, offer: Dict[str, Any],
+                             lead: Dict[str, Any], mode: str, amd_llm: Any) -> Any:
+    """A call screener answered ("state your name and why you're calling"). Say who we are in one honest
+    sentence, then listen again: a person picking up gets the normal opener, a voicemail or "they're not available"
+    is handled like any other machine. Returns the second detector verdict."""
+    state.screened = True
+    logger.info("Call %s: a call screener answered; giving our name and waiting for the person", state.call_id)
+    handle = session.say(persona.screener_line(offer, lead, mode), allow_interruptions=False, add_to_chat_ctx=False)
+    await handle.wait_for_playout()
+    async with AMD(session, llm=amd_llm, stt=None, participant_identity=LEAD_IDENTITY, ivr_detection=False,
+                   suppress_compatibility_warning=True,
+                   detection_options={"no_speech_threshold": SCREENER_WAIT_S,
+                                      "timeout": SCREENER_WAIT_S + 15}) as detector:
+        return await detector.execute()
 
 
 def _mark_end(state: SalesCallState, who: str) -> None:
@@ -609,8 +629,10 @@ async def sales_caller(ctx: JobContext) -> None:
         recorder.start()
         result = await detector.execute()
 
+    if outcomes.is_call_screener(result.category.value, getattr(result, "transcript", "") or ""):
+        result = await _past_the_screener(session, state, sales.offer, lead, mode, amd_llm)
     state.amd = result.category.value
-    await db[m.ATTEMPTS].update_one({"_id": attempt_id}, {"$set": {"amd": state.amd}})
+    await db[m.ATTEMPTS].update_one({"_id": attempt_id}, {"$set": {"amd": state.amd, "screened": state.screened}})
     machine = outcomes.hang_up_on_amd(state.amd, human_assisted=human_assisted, consented=mode == "ai_consented")
     if machine is not None:
         state.final_outcome = machine

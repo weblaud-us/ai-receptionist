@@ -221,6 +221,18 @@ def voicemail_message(offer: Mapping[str, Any], lead: Optional[Mapping[str, Any]
     return with_disclosure(text) if lead is not None and must_disclose(lead) else text
 
 
+SCREENER_LINE = "Hi, this is {persona} from {company}, calling {contact} at {business} with a quick business question."
+CONSENTED_SCREENER_LINE = "Hi, this is {persona} from {company}, returning a request for a call from {contact} at {business}."
+
+
+def screener_line(offer: Mapping[str, Any], lead: Mapping[str, Any], mode: str) -> str:
+    """What we tell a call screener: who is calling, from where, and why, honestly, in one sentence (the screener
+    relays it to the person). The AI line is added where the law says."""
+    template = CONSENTED_SCREENER_LINE if mode == "ai_consented" else SCREENER_LINE
+    text = render(template, of.opener_values(offer, lead))
+    return with_disclosure(text) if must_disclose(lead) else text
+
+
 def consent_text(offer: Mapping[str, Any]) -> str:
     return render(str(offer.get("consent_text") or LEGACY_CONSENT_TEXT), {"company": offer["company_name"]})
 
