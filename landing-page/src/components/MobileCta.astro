@@ -1,0 +1,13 @@
+---
+/**
+ * Phones only (below 768 px, where the header has no room for the button): the pilot button in a slim
+ * bar at the bottom once the hero has scrolled away. nav.ts (initMobileCta) shows it and hides it again
+ * over the closing band and the footer, which have their own buttons.
+ */
+import Button from './Button.astro';
+---
+<div class="mobile-cta fixed inset-x-0 bottom-0 z-40 md:hidden" data-mobile-cta hidden>
+  <div class="container-page py-3">
+    <Button signup="dental_essentials" class="w-full">Start 14-day pilot</Button>
+  </div>
+</div>

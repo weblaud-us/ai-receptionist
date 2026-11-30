@@ -1,25 +1,19 @@
 ---
 /**
  * The whole landing page; rendered once per region by src/pages/index.astro and src/pages/uk/index.astro.
- * Order follows the Ordin template's rhythm: a run of dark bands (hero → leak → demo → compliance),
- * one hand-off where the first light band slides up over the dark (clinic day), light bands after,
- * a dark closing band, and the footer revealed from underneath.
+ * Deliberately short: the hero (headline + "Talk to Ava", or the sample calls when the live demo is off),
+ * the sample calls, pricing, FAQ and one closing band. Detail lives in the FAQ answers and /legal pages.
  */
 import Base from '../layouts/Base.astro';
-import Capabilities from './Capabilities.astro';
-import ClinicDay from './ClinicDay.astro';
-import Compliance from './Compliance.astro';
-import DemoShowcase from './DemoShowcase.astro';
 import Faq from './Faq.astro';
 import FinalCta from './FinalCta.astro';
 import Footer from './Footer.astro';
 import Hero from './Hero.astro';
-import LeakStrip from './LeakStrip.astro';
+import MobileCta from './MobileCta.astro';
 import Nav from './Nav.astro';
-import Preloader from './Preloader.astro';
 import Pricing from './Pricing.astro';
-import RoiCalculator from './RoiCalculator.astro';
-import { BRAND } from '../data/site';
+import SampleCalls from './SampleCalls.astro';
+import { BRAND, WEB_DEMO } from '../data/site';
 
 const titles = {
   au: `${BRAND}: AI overflow receptionist for Australian dental practices`,
@@ -31,22 +25,17 @@ const descriptions = {
 };
 ---
 <Base titles={titles} descriptions={descriptions}>
-  <Preloader />
   <Nav />
   <main id="main" tabindex="-1">
     <canvas class="orb" aria-hidden="true"></canvas>
     <Hero />
-    <LeakStrip />
-    <DemoShowcase />
-    <Compliance />
-    <ClinicDay />
-    <RoiCalculator />
-    <Capabilities />
+    {WEB_DEMO.enabled && <SampleCalls />}
     <Pricing />
     <Faq />
     <FinalCta />
   </main>
   <Footer />
+  <MobileCta />
   <div class="ord-noise" aria-hidden="true"></div>
 </Base>
 

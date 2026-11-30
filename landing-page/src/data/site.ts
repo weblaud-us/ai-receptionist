@@ -22,17 +22,11 @@ import type { PlanKey } from './plans';
 export const BRAND = 'LaudLine';
 export const YEAR = 2026;
 
-export const NAV = [
-  { href: '#how-it-works', label: 'How it works' },
-  { href: '#demo', label: 'Live demo' },
-  { href: '#roi', label: 'ROI calculator' },
-  { href: '#compliance', label: 'Compliance' },
-  { href: '#pricing', label: 'Pricing' },
-] as const;
-
 /**
  * The legal documents, published at /legal/<key> (pages/legal/[doc].astro). Their text is edited in the
  * platform dashboard (Legal documents) and read from the API; `footer` ones are linked from every page.
+ * Security overview and Sub-processors are in the footer because the front page no longer has its own
+ * privacy section (FAQ "Where is patient data stored" links to them too).
  */
 export const LEGAL_DOCS = [
   { key: 'terms', label: 'Terms of service', footer: true },
@@ -41,9 +35,9 @@ export const LEGAL_DOCS = [
   { key: 'cookies', label: 'Cookie policy', footer: true },
   { key: 'dpa', label: 'Data processing agreement', footer: true },
   { key: 'aup', label: 'Acceptable use policy', footer: false },
-  { key: 'subprocessors', label: 'Sub-processors', footer: false },
+  { key: 'subprocessors', label: 'Sub-processors', footer: true },
   { key: 'sla', label: 'Service level agreement', footer: false },
-  { key: 'security', label: 'Security overview', footer: false },
+  { key: 'security', label: 'Security overview', footer: true },
 ] as const;
 export type LegalKey = (typeof LEGAL_DOCS)[number]['key'];
 export const legalHref = (key: LegalKey) => `/legal/${key}`;
@@ -68,7 +62,7 @@ export const CLAIM_ZDR = VITE_CLAIM_ZDR;
 export const API_URL = VITE_API_URL.replace(/\/$/, '');
 
 /**
- * The live "Talk to it now" demo (LiveDemo.astro). On only when switched on AND both the API origin and
+ * The live "Talk to Ava" demo (LiveDemo.astro, in the hero). On only when switched on AND both the API origin and
  * the Google sign-in client id are set, so a half-configured build never shows a broken button.
  */
 export const WEB_DEMO = {
@@ -76,6 +70,17 @@ export const WEB_DEMO = {
   api: VITE_API_URL.replace(/\/$/, ''),
   googleClientId: VITE_GOOGLE_CLIENT_ID,
 };
+
+/**
+ * Header links. `#talk` is the live demo in the hero (only when it's on); `#calls` is the sample-call
+ * player: its own section under the hero, or the hero's panel when the live demo is off.
+ */
+export const NAV: { href: string; label: string }[] = [
+  ...(WEB_DEMO.enabled ? [{ href: '#talk', label: 'Talk to Ava' }] : []),
+  { href: '#calls', label: 'Sample calls' },
+  { href: '#pricing', label: 'Pricing' },
+  { href: '#faq', label: 'FAQ' },
+];
 
 /** The fictional demo practices (AI-receptionist-1/scripts/seed_web_demo.py), as on the sample calls. */
 export const DEMO_PRACTICE = { au: REGION.au.practice.name, uk: REGION.uk.practice.name } as const;

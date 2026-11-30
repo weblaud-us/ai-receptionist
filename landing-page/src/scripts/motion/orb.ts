@@ -1,8 +1,8 @@
 /**
  * The orb: one fragment shader on a full-screen quad (raw WebGL, no 3D library). A dotted wireframe
  * sphere with orbital rings, over a slow diagonal aurora, sits on a fixed canvas behind dark-band
- * content. Each band names a state in `data-orb`; entering it tweens position, size, ring wobble,
- * aurora strength and opacity.
+ * content. Each band names a state in `data-orb`: only the hero and the closing band show it; every
+ * other band names `light`, which fades it out.
  * Paused while the tab is hidden or the orb is invisible. No WebGL → nothing happens and the
  * bands' CSS glow carries the look.
  */
@@ -12,11 +12,9 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 type State = { x: number; y: number; scale: number; distort: number; alpha: number; aurora: number };
 
 const STATES: Record<string, State> = {
-  hero: { x: 0.5, y: 0.02, scale: 0.36, distort: 0.5, alpha: 1, aurora: 1 },
-  leak: { x: 0.72, y: -0.4, scale: 0.28, distort: 0.8, alpha: 0.8, aurora: 0.45 },
-  demo: { x: -0.74, y: 0.46, scale: 0.24, distort: 1, alpha: 0.7, aurora: 0.25 },
-  // Off to the right edge and dimmer: the privacy flow's text sits in front of it.
-  guard: { x: 0.94, y: 0.12, scale: 0.3, distort: 0.35, alpha: 0.55, aurora: 0.4 },
+  // Behind the hero's right column (the live demo or the sample calls) and dimmer, so it frames the
+  // panel and its tap-to-talk orb instead of competing with them or with the headline.
+  hero: { x: 0.56, y: -0.04, scale: 0.4, distort: 0.45, alpha: 0.55, aurora: 0.7 },
   light: { x: 0.5, y: -0.8, scale: 0.2, distort: 0.3, alpha: 0, aurora: 0 },
   cta: { x: 0, y: 0.04, scale: 0.4, distort: 0.6, alpha: 0.85, aurora: 0.8 },
 };

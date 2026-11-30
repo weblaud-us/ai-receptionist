@@ -1,7 +1,8 @@
 ---
 /**
- * Fixed header (Ordin: transparent, generous vw padding, glass once scrolled). nav.ts sets
- * `data-tone` to match the band underneath and `data-scrolled` once the page moves.
+ * Fixed header: transparent over the hero, glass once scrolled. nav.ts sets `data-tone` to match the
+ * band underneath and `data-scrolled` once the page moves. Three or four links fit from 1024 px; below
+ * that they move into the menu.
  */
 import Button from './Button.astro';
 import Logo from './Logo.astro';
@@ -9,29 +10,27 @@ import RegionToggle from './RegionToggle.astro';
 import { LINKS, NAV } from '../data/site';
 ---
 <header id="site-header" data-tone="dark" class="site-header tone-dark fixed inset-x-0 top-0 z-50">
-  <div class="container-page flex items-center gap-6 py-[max(0.875rem,1.3vw)]">
+  <div class="container-page flex items-center gap-6 py-[max(0.875rem,1.1vw)]">
     <a href="#top" class="shrink-0" aria-label="Front page"><Logo /></a>
 
-    <nav aria-label="Main" class="hidden flex-1 justify-center xl:flex">
-      <ul class="flex items-center gap-[2.6vw]">
+    <nav aria-label="Main" class="hidden flex-1 justify-center lg:flex">
+      <ul class="flex items-center gap-[clamp(1.5rem,2.4vw,2.75rem)]">
         {NAV.map((item) => (
           <li>
-            <a href={item.href} class="inline-block py-1 text-[max(0.9375rem,1.05vw)] tracking-[-0.01em] text-[var(--fg)] transition-colors duration-300 hover:text-[var(--accent)]">
-              <span data-scramble>{item.label}</span>
-            </a>
+            <a href={item.href} class="nav-link inline-block py-1 text-[var(--fg)] transition-colors duration-300 hover:text-[var(--accent)]">{item.label}</a>
           </li>
         ))}
       </ul>
     </nav>
 
-    <div class="ml-auto flex items-center gap-2 sm:gap-3 xl:ml-0">
+    <div class="ml-auto flex items-center gap-2 sm:gap-3 lg:ml-0">
       <RegionToggle />
-      <a href={LINKS.login} class="hidden px-2 py-1 md:inline-block text-[max(0.9375rem,1.05vw)] text-[var(--fg-2)] transition-colors duration-300 hover:text-[var(--fg)]"><span data-scramble>Sign in</span></a>
+      <a href={LINKS.login} class="nav-link hidden px-2 py-1 text-[var(--fg-2)] transition-colors duration-300 hover:text-[var(--fg)] md:inline-block">Sign in</a>
       <div class="hidden md:block"><Button signup="dental_essentials">Start 14-day pilot</Button></div>
       <button
         type="button"
         id="menu-button"
-        class="inline-flex aspect-square h-[clamp(2.75rem,5.6vh,3.5rem)] items-center justify-center border border-[var(--line-strong)] text-[var(--fg)] transition-colors duration-300 hover:border-[var(--fg-2)] xl:hidden"
+        class="inline-flex aspect-square h-[clamp(2.75rem,5.6vh,3.5rem)] items-center justify-center border border-[var(--line-strong)] text-[var(--fg)] transition-colors duration-300 hover:border-[var(--fg-2)] lg:hidden"
         aria-expanded="false"
         aria-controls="mobile-menu"
       >
@@ -44,14 +43,13 @@ import { LINKS, NAV } from '../data/site';
     </div>
   </div>
 
-  <div id="mobile-menu" hidden class="mobile-menu xl:hidden" data-lenis-prevent>
+  <div id="mobile-menu" hidden class="mobile-menu lg:hidden">
     <div class="container-page flex min-h-[calc(100dvh-80px)] flex-col pb-8 pt-4">
       <nav aria-label="Main, mobile">
         <ul class="flex flex-col">
-          {NAV.map((item, i) => (
+          {NAV.map((item) => (
             <li>
-              <a href={item.href} data-menu-link class="flex items-baseline gap-4 border-b border-[var(--line)] py-4 text-[max(1.75rem,6vw)] leading-tight tracking-[-0.05em] text-[var(--fg)]">
-                <span class="ord-label w-8 shrink-0 text-[var(--accent)]">{String(i + 1).padStart(2, '0')}</span>
+              <a href={item.href} data-menu-link class="block border-b border-[var(--line)] py-4 text-[max(1.75rem,6vw)] leading-tight tracking-[-0.04em] text-[var(--fg)]">
                 {item.label}
               </a>
             </li>

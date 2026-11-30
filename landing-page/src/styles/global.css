@@ -42,6 +42,11 @@
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* A tick, used as a mask (hero facts, finished steps in the live demo). */
+:root {
+  --tick-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
 /* ---------- Region switch: both variants are in the HTML; the inactive one is hidden. ---------- */
 html[data-region="au"] .r-uk,
 html[data-region="uk"] .r-au {
@@ -209,144 +214,142 @@ html[data-region="uk"] .r-au {
   }
 }
 
-/* Lenis (smooth scroll) housekeeping. */
-html.lenis,
-html.lenis body {
-  height: auto;
+/* Native scrolling: in-page links glide (unless reduced motion) and land below the fixed header
+   (scroll-padding-top above). The open mobile menu holds the page still behind it. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
-.lenis:not(.lenis-autoToggle).lenis-stopped {
-  overflow: clip;
-}
-.lenis [data-lenis-prevent] {
-  overscroll-behavior: contain;
+html:has(#mobile-menu:not([hidden])) {
+  overflow: hidden;
 }
 
 @layer components {
-  /* ---------- Layout: full-bleed, vw gutters and vw section rhythm (Ordin) ---------- */
+  /* ---------- Layout: vw gutters, a width cap for very wide screens, capped section rhythm ---------- */
   .container-page {
     width: 100%;
+    max-width: 1600px;
+    margin-inline: auto;
     padding-inline: 7vw;
   }
   .section-pad {
-    padding-block: max(5rem, 20vw);
+    padding-block: clamp(4.5rem, 3rem + 6vw, 8rem);
   }
   @media (min-width: 768px) {
     .container-page {
       padding-inline: 4vw;
     }
-    .section-pad {
-      padding-block: max(6rem, 12vw);
-    }
   }
   @media (min-width: 1025px) {
     .container-page {
-      padding-inline: 5vw;
-    }
-    .section-pad {
-      padding-block: 9vw;
+      padding-inline: min(5vw, 5rem);
     }
   }
 
-  /* ---------- Type scale: vw sizes from Ordin, with a rem floor so zoom still works ---------- */
+  /* ---------- Type scale: fluid, with a floor (zoom still works) and a ceiling (big monitors) ---------- */
   .display {
-    font-size: max(2.6rem, 12.6vw);
+    font-size: clamp(2.6rem, 1.2rem + 5.4vw, 5.75rem);
     line-height: 1.04;
-    letter-spacing: -0.055em;
-    font-weight: 400;
-  }
-  .h2 {
-    font-size: max(2.1rem, 9.6vw);
-    line-height: 1.06;
     letter-spacing: -0.05em;
     font-weight: 400;
   }
-  .t-40 {
-    font-size: max(1.6rem, 6.4vw);
-    line-height: 1.12;
-    letter-spacing: -0.04em;
+  .display.hero-title {
+    font-size: clamp(2.5rem, 1.1rem + 4.3vw, 5.25rem);
   }
-  .h3,
-  .t-30 {
-    font-size: max(1.3rem, 4.8vw);
+  .h2 {
+    font-size: clamp(2rem, 1.25rem + 2.6vw, 3.5rem);
+    line-height: 1.08;
+    letter-spacing: -0.04em;
+    font-weight: 400;
+  }
+  .h3 {
+    font-size: clamp(1.25rem, 1.05rem + 0.6vw, 1.625rem);
     line-height: 1.2;
     letter-spacing: -0.03em;
     font-weight: 400;
   }
   .t-24 {
-    font-size: max(1.0625rem, 4.1vw);
+    font-size: clamp(1.0625rem, 0.98rem + 0.3vw, 1.3125rem);
     line-height: 1.35;
     letter-spacing: -0.015em;
   }
-  .lede,
-  .t-22 {
-    font-size: max(1rem, 3.7vw);
-    line-height: 1.5;
+  .lede {
+    font-size: clamp(1rem, 0.9rem + 0.25vw, 1.1875rem);
+    line-height: 1.55;
     letter-spacing: -0.005em;
   }
-  .meta,
   .ord-label {
     font-family: var(--font-mono);
-    font-size: max(0.8125rem, 2.8vw);
+    font-size: 0.8125rem;
     line-height: 1.4;
     letter-spacing: 0;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
-  @media (min-width: 768px) {
-    .display {
-      font-size: 8.8vw;
-    }
-    .h2 {
-      font-size: 6vw;
-    }
-    .t-40 {
-      font-size: 3.6vw;
-    }
-    .h3,
-    .t-30 {
-      font-size: max(1.3rem, 2.6vw);
-    }
-    .t-24 {
-      font-size: max(1.0625rem, 1.9vw);
-    }
-    .lede,
-    .t-22 {
-      font-size: max(1rem, 1.8vw);
-    }
-    .meta,
-    .ord-label {
-      font-size: max(0.8125rem, 1.3vw);
-    }
+  /* A section's small label above its heading: plain words, not a console readout. */
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    color: var(--fg-2);
   }
-  @media (min-width: 1025px) {
-    .display {
-      font-size: 6.6vw;
-    }
-    .display.hero-title {
-      font-size: 5.4vw;
-    }
-    .h2 {
-      font-size: 4vw;
-    }
-    .t-40 {
-      font-size: 2.2vw;
-    }
-    .h3,
-    .t-30 {
-      font-size: max(1.3rem, 1.5vw);
-    }
-    .t-24 {
-      font-size: max(1.0625rem, 1.15vw);
-    }
-    .lede,
-    .t-22 {
-      font-size: max(1rem, 1.1vw);
-    }
-    .meta,
-    .ord-label {
-      font-size: max(0.8125rem, 0.75vw);
-    }
+  .eyebrow::before {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
   }
+  .nav-link {
+    font-size: clamp(0.9375rem, 0.88rem + 0.15vw, 1rem);
+    letter-spacing: -0.01em;
+  }
+  /* A quiet secondary action next to a button. */
+  .text-link {
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 5px;
+    transition:
+      color 0.3s var(--ease-ordin),
+      text-decoration-color 0.3s var(--ease-ordin);
+  }
+  .text-link:hover {
+    text-decoration-color: var(--accent);
+  }
+  /* The hero's three facts under the button. */
+  .trust {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    font-size: 0.875rem;
+    color: var(--fg-2);
+  }
+  .trust > li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .trust > li::before {
+    content: "";
+    flex: none;
+    width: 0.8rem;
+    height: 0.8rem;
+    background: var(--accent);
+    -webkit-mask: var(--tick-mask) center / contain no-repeat;
+    mask: var(--tick-mask) center / contain no-repeat;
+  }
+  .price {
+    font-size: clamp(2.75rem, 2rem + 2.4vw, 4rem);
+    line-height: 1;
+    letter-spacing: -0.05em;
+  }
+
   /* The second clause of a headline, in the band's accent. */
   .hl {
     color: var(--accent);
@@ -358,28 +361,11 @@ html.lenis body {
     color: var(--fg-2);
     max-width: 40ch;
   }
-  .meta {
-    color: var(--fg-2);
-  }
   .tnum {
     font-variant-numeric: tabular-nums;
   }
 
-  /* Section header rule: "(02)  Sample calls ———— right note" */
-  .sec-rule {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 1.5rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--line-strong);
-    color: var(--fg-3);
-  }
-  .sec-rule .idx {
-    color: var(--accent);
-  }
-
-  /* ---------- Buttons: 2px corners, mono-free label that scrambles on hover, arrow swap ---------- */
+  /* ---------- Buttons: 2px corners, an arrow that swaps on hover ---------- */
   .btn {
     position: relative;
     display: inline-flex;
@@ -387,10 +373,10 @@ html.lenis body {
     justify-content: space-between;
     gap: 1.5rem;
     height: clamp(3rem, 5.6vh, 4rem);
-    padding-inline: max(1.1rem, 1.4vw);
+    padding-inline: clamp(1.1rem, 1.4vw, 1.5rem);
     overflow: hidden;
     border-radius: 2px;
-    font-size: max(0.9375rem, 1.1vw);
+    font-size: clamp(0.9375rem, 0.85rem + 0.2vw, 1.0625rem);
     font-weight: 400;
     letter-spacing: -0.01em;
     white-space: nowrap;
@@ -478,42 +464,6 @@ html.lenis body {
     border: 1px solid var(--line);
     border-radius: 2px;
   }
-  .hairline {
-    border-color: var(--line);
-  }
-
-  /* Architectural corner ticks around a frame. */
-  .corners {
-    --c: var(--tick);
-    --s: 10px;
-    background:
-      linear-gradient(var(--c), var(--c)) top left / var(--s) 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) top left / 1px var(--s) no-repeat,
-      linear-gradient(var(--c), var(--c)) top right / var(--s) 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) top right / 1px var(--s) no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom left / var(--s) 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom left / 1px var(--s) no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom right / var(--s) 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom right / 1px var(--s) no-repeat;
-  }
-
-  /* Blueprint grid inside recessed frames. */
-  .grid-paper {
-    background-image:
-      linear-gradient(var(--line) 1px, transparent 1px),
-      linear-gradient(90deg, var(--line) 1px, transparent 1px);
-    background-size: 32px 32px;
-    background-position: -1px -1px;
-  }
-
-  /* Diagonal hatching for blocked time. */
-  .hatch {
-    background-image: repeating-linear-gradient(-45deg, rgb(122 90 38 / 0.22) 0 1px, transparent 1px 7px);
-  }
-  .hatch-teal {
-    background-image: repeating-linear-gradient(-45deg, rgb(8 114 89 / 0.2) 0 1px, transparent 1px 7px);
-  }
-
   /* Ordin's ambient light for dark bands: deep mint top right, mint bottom left, graphite core. */
   .glow {
     background:
@@ -541,184 +491,6 @@ html.lenis body {
     font-variant-numeric: tabular-nums;
   }
 
-  /* Ordin's stream chip: dim until a scene lights it. */
-  .ord-chip {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.6em;
-    padding: 0.45em 0.9em;
-    border: 1px solid var(--line);
-    border-radius: 2px;
-    color: var(--fg-3);
-    font-size: max(0.875rem, 1.1vw);
-    letter-spacing: -0.01em;
-    white-space: nowrap;
-    transition:
-      color 0.6s var(--ease-ordin),
-      border-color 0.6s var(--ease-ordin),
-      background-color 0.6s var(--ease-ordin);
-  }
-  .ord-chip .ord-label {
-    font-size: 0.72em;
-    color: inherit;
-    opacity: 0.8;
-  }
-  .ord-chip[data-on="true"] {
-    color: var(--color-mist);
-    border-color: rgb(94 255 198 / 0.35);
-    background: rgb(52 232 166 / 0.06);
-  }
-  .ord-chip[data-on="true"] .ord-label {
-    color: var(--color-aqua-light);
-    opacity: 1;
-  }
-
-  /* Numbered list rows that a scene activates (01–05). */
-  .ord-step {
-    transition: opacity 0.6s var(--ease-ordin);
-  }
-  html.motion .ord-step[data-on="false"] {
-    opacity: 0.55;
-  }
-  .ord-step .ord-num {
-    transition: color 0.6s var(--ease-ordin);
-  }
-  .ord-step[data-on="true"] .ord-num {
-    color: var(--accent);
-  }
-
-  /* Privacy flow (Compliance): nodes joined by a line that fills as the steps light up (--p from scenes.ts). */
-  .flow-list {
-    position: relative;
-  }
-  .flow-list::before,
-  .flow-list::after {
-    content: "";
-    position: absolute;
-    left: calc(1.375rem - 0.5px);
-    top: 2.25rem;
-    width: 1px;
-    pointer-events: none;
-  }
-  .flow-list::before {
-    bottom: 2.25rem;
-    background: var(--line-strong);
-  }
-  .flow-list::after {
-    height: calc((100% - 4.5rem) * var(--p, 1));
-    background: linear-gradient(to bottom, var(--color-aqua), var(--color-aqua-light));
-    transition: height 0.3s linear;
-  }
-  .flow-step {
-    position: relative;
-    z-index: 1;
-    display: grid;
-    grid-template-columns: 2.75rem minmax(0, 1fr);
-    align-items: center;
-    column-gap: max(1rem, 1.2vw);
-    row-gap: 0.5rem;
-    padding-block: max(0.7rem, 0.85vw);
-  }
-  @media (min-width: 640px) {
-    .flow-step {
-      grid-template-columns: 2.75rem minmax(0, 1fr) auto;
-    }
-  }
-  .flow-node {
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    aspect-ratio: 1;
-    border-radius: 9999px;
-    border: 1px solid var(--line-strong);
-    background: var(--color-night);
-    color: var(--fg-2);
-    transition:
-      color 0.6s var(--ease-ordin),
-      border-color 0.6s var(--ease-ordin),
-      background-color 0.6s var(--ease-ordin),
-      box-shadow 0.6s var(--ease-ordin);
-  }
-  .flow-node svg {
-    width: 1.25rem;
-    height: 1.25rem;
-  }
-  .flow-step[data-on="true"] .flow-node,
-  html:not(.motion) .flow-node {
-    color: var(--color-aqua-light);
-    border-color: rgb(94 255 198 / 0.45);
-    background: #07140f;
-    box-shadow: 0 0 18px rgb(52 232 166 / 0.18);
-  }
-  .flow-chip {
-    grid-column: 2;
-    justify-self: start;
-    font-family: var(--font-mono);
-    font-size: max(0.8125rem, 0.75vw);
-    font-weight: 500;
-    line-height: 1.3;
-    color: var(--fg);
-    padding: 0.4em 0.75em;
-    border: 1px solid rgb(94 255 198 / 0.28);
-    background: rgb(52 232 166 / 0.07);
-    border-radius: 2px;
-  }
-  @media (min-width: 640px) {
-    .flow-chip {
-      grid-column: 3;
-      justify-self: end;
-      white-space: nowrap;
-    }
-  }
-
-  /* Range input (ROI calculator). */
-  .range {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 100%;
-    height: 32px;
-    background: transparent;
-    cursor: pointer;
-    touch-action: pan-y;
-  }
-  .range::-webkit-slider-runnable-track {
-    height: 2px;
-    border-radius: 0;
-    background: linear-gradient(to right, var(--color-teal) 0 var(--fill, 50%), rgb(5 9 12 / 0.16) var(--fill, 50%) 100%);
-  }
-  .range::-moz-range-track {
-    height: 2px;
-    background: rgb(5 9 12 / 0.16);
-  }
-  .range::-moz-range-progress {
-    height: 2px;
-    background: var(--color-teal);
-  }
-  .range::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 18px;
-    height: 18px;
-    margin-top: -8px;
-    border-radius: 2px;
-    background: var(--color-ink);
-    border: 3px solid var(--color-bone);
-    box-shadow: 0 0 0 1px var(--color-ink);
-    transition: transform 0.15s var(--ease-ordin);
-  }
-  .range:active::-webkit-slider-thumb {
-    transform: scale(1.15);
-  }
-  .range::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
-    border-radius: 2px;
-    background: var(--color-ink);
-    border: 3px solid var(--color-bone);
-    box-shadow: 0 0 0 1px var(--color-ink);
-  }
-  .range:focus-visible {
-    outline-offset: 4px;
-  }
 }
 
 /* ---------- Page stacking: the orb canvas sits above dark band backgrounds, below their content.
@@ -728,15 +500,11 @@ main#main {
   z-index: 1;
   isolation: isolate;
 }
-main > .tone-dark > :not([data-pin]) {
+main > .tone-dark > * {
   position: relative;
   z-index: 2;
 }
 main > .tone-light {
-  z-index: 2;
-}
-[data-pin] {
-  position: relative;
   z-index: 2;
 }
 .orb {
@@ -764,32 +532,7 @@ html.orb-on .orb {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='0.5'/></svg>");
 }
 
-/* ---------- Scroll scenes (only when motion.ts has switched them on: html.motion + .scenes) ---------- */
-@media (min-width: 1025px) and (min-height: 680px) {
-  html.scenes [data-scene] {
-    height: var(--scene-h, 220vh);
-  }
-  html.scenes [data-scene] > [data-pin] {
-    position: sticky;
-    top: 0;
-    height: 100vh;
-    overflow: hidden;
-  }
-  /* A band that holds still at its end while the next band slides over it. */
-  html.scenes [data-hold]::after {
-    content: "";
-    display: block;
-    height: 100vh;
-  }
-  html.scenes [data-hold] > [data-pin] {
-    position: sticky;
-  }
-  html.scenes [data-slide-over] {
-    margin-top: -100vh;
-  }
-}
-
-/* ---------- Footer revealed from under the page (desktop; nav/scenes.ts measures it) ---------- */
+/* ---------- Footer revealed from under the page (desktop; motion/footer.ts measures it) ---------- */
 html.footer-fixed .site-footer {
   position: fixed;
   inset-inline: 0;
@@ -798,55 +541,6 @@ html.footer-fixed .site-footer {
 }
 html.footer-fixed main#main {
   margin-bottom: var(--footer-h, 0px);
-}
-
-/* ---------- Preloader ---------- */
-.preloader {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  background: var(--color-night);
-  color: var(--color-mist);
-}
-html:not(.js) .preloader,
-html.no-preload .preloader,
-html.loaded .preloader {
-  display: none;
-}
-.preloader [data-loader-text] {
-  display: inline-block;
-  transform: translateY(110%);
-}
-.preloader .loader-mask {
-  display: inline-block;
-  overflow: hidden;
-  vertical-align: bottom;
-}
-
-/* Content held back until the preloader hands over (JS only; region-init.js has a 3 s safety net). */
-html.js:not(.ready):not(.no-preload) [data-hide] {
-  visibility: hidden;
-}
-
-/* Icon strokes that draw on hover. */
-.ord-icon :is(path, circle, rect, line)[pathLength] {
-  stroke-dasharray: 1 1.1;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .ord-draw:hover .ord-icon :is(path, circle, rect, line)[pathLength] {
-    animation: ord-draw 0.8s cubic-bezier(0.45, 0, 0.55, 1) both;
-  }
-}
-@keyframes ord-draw {
-  0% {
-    stroke-dashoffset: 1.05;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
 }
 
 /* ---------- Waveform bars ---------- */
@@ -914,78 +608,84 @@ html.js:not(.ready):not(.no-preload) [data-hide] {
   outline-offset: 3px;
 }
 
-/* ---------- Clinic day scrubber ---------- */
-[data-scrub-bar] {
-  cursor: ew-resize;
-  touch-action: none;
-}
-.scrub-seg[data-active="false"] {
-  filter: saturate(0.6) opacity(0.5);
-}
-.scrub-seg[data-active="true"] {
-  box-shadow: inset 0 0 0 2px var(--color-ink);
-}
-.scrub-needle {
-  transition: left 0.25s var(--ease-out-soft);
-}
-
-/* ---------- Hero console sequence ----------
-   Hidden states apply only once JS is known to run (html.js, set by region-init.js), so the
-   finished console is what shows without JavaScript. */
-html.js .seq {
-  opacity: 0;
-  transform: translateY(8px);
-  transition:
-    opacity 560ms var(--ease-out-soft),
-    transform 560ms var(--ease-out-soft);
-}
-html.js .seq[data-shown="true"] {
-  opacity: 1;
-  transform: none;
-}
-html.js .seq-dim {
-  opacity: 0.3;
-  transition: opacity 500ms var(--ease-ordin);
-}
-html.js .seq-dim[data-shown="true"] {
-  opacity: 1;
-}
-.boot-step .boot-dot {
-  transition:
-    background-color 500ms var(--ease-ordin),
-    box-shadow 500ms var(--ease-ordin);
-}
-html.js .boot-step:not([data-shown="true"]) .boot-dot {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--color-mist-faint);
-}
-html.js .slot-fill {
-  clip-path: inset(0 100% 0 0);
-  transition: clip-path 800ms var(--ease-out-soft);
-}
-html.js .slot-fill[data-shown="true"] {
-  clip-path: inset(0 0 0 0);
-}
-
-/* ---------- Demo player: transcript and trace states ---------- */
-.line,
-.trace-row {
+/* ---------- Sample-call player: transcript states ---------- */
+.line {
   transition:
     opacity 300ms ease,
     background-color 300ms ease;
 }
-[data-playing="true"] .line[data-state="future"],
-[data-playing="true"] .trace-row[data-state="future"] {
+[data-playing="true"] .line[data-state="future"] {
   opacity: 0.28;
 }
 .line[data-state="current"] {
   background: rgb(52 232 166 / 0.06);
 }
-.trace-row[data-state="current"] {
-  background: rgb(52 232 166 / 0.08);
-}
 
-/* ---------- Live demo ("Talk to it now"): the orb follows the audio level (--lvl, 0–1) ---------- */
+/* ---------- Live demo ("Talk to Ava", the hero's right column): the orb follows the audio level (--lvl, 0–1) ---------- */
+/* The panel: header, the stage (orb and status), "Try saying", the call view, after the call, consent. */
+.live {
+  display: flex;
+  flex-direction: column;
+}
+@media (min-width: 1025px) {
+  /* Room for the call view, so starting a call doesn't change the hero's height. */
+  .live {
+    min-height: 40rem;
+  }
+}
+.live-stage {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.75rem 1.25rem;
+  text-align: center;
+}
+.live-intro {
+  max-width: 38ch;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+/* In a call, and after it: no intro or chips; a small orb beside the status, and the captions below. */
+[data-live-demo]:is([data-state="connecting"], [data-state="listening"], [data-state="thinking"], [data-state="speaking"], [data-state="ending"], [data-state="ended"]) :is(.live-intro, .live-try) {
+  display: none;
+}
+[data-live-demo]:is([data-state="connecting"], [data-state="listening"], [data-state="thinking"], [data-state="speaking"], [data-state="ending"], [data-state="ended"]) .live-stage {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  justify-items: start;
+  column-gap: 1.25rem;
+  row-gap: 0.5rem;
+  padding-block: 1.25rem;
+  text-align: left;
+}
+[data-live-demo]:is([data-state="connecting"], [data-state="listening"], [data-state="thinking"], [data-state="speaking"], [data-state="ending"], [data-state="ended"]) .live-orb {
+  grid-row: 1 / span 4;
+  width: 6rem;
+}
+[data-live-demo]:is([data-state="connecting"], [data-state="listening"], [data-state="thinking"], [data-state="speaking"], [data-state="ending"], [data-state="ended"]) .live-orb-label {
+  font-size: 0.8125rem;
+}
+.live-panes:not([hidden]) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.live-log {
+  max-height: 15rem;
+}
+@media (min-width: 1025px) {
+  .live-log {
+    max-height: 13rem;
+  }
+}
 .live-dot {
   width: 6px;
   height: 6px;
@@ -998,21 +698,12 @@ html.js .slot-fill[data-shown="true"] {
   0% { box-shadow: 0 0 0 0 rgb(52 232 166 / 0.55); }
   80%, 100% { box-shadow: 0 0 0 8px rgb(52 232 166 / 0); }
 }
-.live-prompt {
-  height: auto;
-  padding-block: 0.4rem;
-  font-family: inherit;
-  font-size: 0.8125rem;
-  font-weight: 400;
-  white-space: normal;
-  color: var(--fg-2);
-}
 .live-orb {
   --lvl: 0;
   position: relative;
   display: grid;
   place-items: center;
-  width: clamp(9.5rem, 15vw, 12.5rem);
+  width: clamp(9rem, 12vw, 11.5rem);
   aspect-ratio: 1;
   border-radius: 9999px;
   color: var(--color-night);
@@ -1039,7 +730,7 @@ html.js .slot-fill[data-shown="true"] {
   pointer-events: none;
 }
 .live-orb-label {
-  font-size: max(0.9375rem, 1vw);
+  font-size: clamp(0.875rem, 0.8rem + 0.2vw, 1rem);
   font-weight: 500;
   letter-spacing: -0.01em;
 }
@@ -1108,68 +799,54 @@ html.js .slot-fill[data-shown="true"] {
   background: radial-gradient(circle at 50% 35%, #d9fff0, var(--color-aqua-light) 50%, var(--color-aqua) 100%);
 }
 
-/* "Play the patient" cards. */
+/* "Try saying" chips: the title shows; the line to say appears under the orb once picked. */
 .live-role {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  width: 100%;
-  height: 100%;
-  padding: 0.8rem 0.9rem;
-  text-align: left;
-  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--line-strong);
   border-radius: 2px;
-  background: rgb(230 236 228 / 0.02);
+  background: rgb(230 236 228 / 0.03);
+  font-size: 0.875rem;
+  letter-spacing: -0.005em;
+  color: var(--fg);
   cursor: pointer;
   transition:
     border-color 0.3s var(--ease-ordin),
     background-color 0.3s var(--ease-ordin);
 }
 .live-role:hover {
-  border-color: var(--line-strong);
-  background: rgb(230 236 228 / 0.04);
+  border-color: rgb(94 255 198 / 0.4);
+  background: rgb(230 236 228 / 0.05);
 }
 .live-role:focus-visible {
   outline: 2px solid var(--color-aqua-light);
   outline-offset: 2px;
 }
 .live-role[aria-pressed="true"] {
-  border-color: rgb(94 255 198 / 0.5);
-  background: rgb(52 232 166 / 0.08);
+  border-color: rgb(94 255 198 / 0.6);
+  background: rgb(52 232 166 / 0.1);
 }
-.live-role-title {
-  font-size: 0.9375rem;
-  font-weight: 500;
-  color: var(--fg);
-}
-.live-role-say {
-  font-size: 0.875rem;
-  line-height: 1.45;
-  color: var(--fg-2);
-}
-.live-role-watch {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  line-height: 1.4;
-  color: var(--fg-3);
-}
-.live-role[aria-pressed="true"] .live-role-watch {
-  color: var(--color-aqua-light);
-}
-/* The line to say, big, under the orb, while a part is picked. */
+/* The line to say, under the orb, while a chip is picked. */
 .live-cue {
   max-width: 34ch;
   padding: 0.6rem 0.9rem;
   border: 1px dashed rgb(94 255 198 / 0.4);
   border-radius: 2px;
   text-align: center;
-  font-size: max(1rem, 1.05vw);
+  font-size: 1rem;
   line-height: 1.45;
   color: var(--fg);
 }
 .live-cue::before {
   content: "Say: ";
   color: var(--color-aqua-light);
+}
+/* Google's button is a light-scheme iframe: matching its scheme keeps the browser from painting an
+   opaque white box behind it on this dark page. */
+.live-signin {
+  color-scheme: light;
 }
 .live-signin[data-nudge="true"] {
   border-radius: 4px;
@@ -1185,7 +862,7 @@ html.js .slot-fill[data-shown="true"] {
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
-  max-height: 280px;
+  max-height: 9rem;
   overflow-y: auto;
 }
 .live-act {
@@ -1226,8 +903,8 @@ html.js .slot-fill[data-shown="true"] {
   border: 0;
   animation: none;
   background: var(--color-aqua);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 0.8rem no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 0.8rem no-repeat;
+  -webkit-mask: var(--tick-mask) center / 0.8rem no-repeat;
+  mask: var(--tick-mask) center / 0.8rem no-repeat;
 }
 .live-act[data-status="alert"] .live-act-icon,
 .live-act[data-status="failed"] .live-act-icon {
@@ -1242,45 +919,103 @@ html.js .slot-fill[data-shown="true"] {
   from { opacity: 0; transform: translateY(4px); }
 }
 
-/* "Prefer to listen?" — the sample calls, folded under the live demo. */
-.sample-summary {
+/* ---------- Sample calls (SampleCalls.astro): tabs, then the player ----------
+   As a section on desktop: the heading and the tabs on the left, the player on the right. */
+.calls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 1rem;
-  row-gap: 0.25rem;
-  padding: max(1rem, 1.2vw) max(1.25rem, 1.6vw);
+  gap: 1rem;
+}
+.calls[data-layout="section"] {
+  gap: 1.5rem;
+}
+@media (min-width: 1025px) {
+  .calls[data-layout="section"] {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas: "intro player" "tabs player" "note player";
+    column-gap: 4vw;
+    row-gap: 2rem;
+  }
+  .calls[data-layout="section"] > .calls-intro {
+    grid-area: intro;
+  }
+  .calls[data-layout="section"] > .calls-tabs {
+    grid-area: tabs;
+    grid-template-columns: minmax(0, 1fr);
+    align-self: start;
+  }
+  .calls[data-layout="section"] > .calls-player {
+    grid-area: player;
+  }
+  .calls[data-layout="section"] > .calls-note {
+    grid-area: note;
+    align-self: start;
+  }
+}
+.calls-tabs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+@media (min-width: 640px) {
+  .calls-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.calls-tab {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.8rem 1rem;
+  text-align: left;
   border: 1px solid var(--line);
   border-radius: 2px;
-  background: var(--card);
-  cursor: pointer;
-  list-style: none;
-  transition: border-color 0.3s var(--ease-ordin);
+  background: rgb(230 236 228 / 0.02);
+  color: var(--fg-2);
+  transition:
+    border-color 0.3s var(--ease-ordin),
+    background-color 0.3s var(--ease-ordin),
+    color 0.3s var(--ease-ordin);
 }
-.sample-summary::-webkit-details-marker {
-  display: none;
-}
-.sample-summary:hover {
+.calls-tab:hover {
   border-color: var(--line-strong);
+  color: var(--fg);
 }
-.sample-summary > .ord-label {
-  grid-column: 1;
+.calls-tab[aria-selected="true"] {
+  border-color: rgb(94 255 198 / 0.5);
+  background: rgb(52 232 166 / 0.07);
+  color: var(--fg);
 }
-.sample-summary > .t-24 {
-  grid-column: 1;
+.calls-tab-title {
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
 }
-.sample-chevron {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  width: 0.7rem;
-  height: 0.7rem;
-  border-right: 1.5px solid var(--fg-2);
-  border-bottom: 1.5px solid var(--fg-2);
-  transform: rotate(45deg);
-  transition: transform 0.3s var(--ease-ordin);
+.calls-tab-time {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
 }
-.sample-calls[open] .sample-chevron {
-  transform: rotate(-135deg);
+.calls-player {
+  overflow: hidden;
+}
+.calls-transcript {
+  max-height: 20rem;
+}
+.calls[data-layout="panel"] .calls-transcript {
+  max-height: 13rem;
+}
+
+/* ---------- Phones: the pilot button in a bar at the bottom (MobileCta.astro, nav.ts) ---------- */
+.mobile-cta {
+  background: rgb(5 9 12 / 0.86);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-top: 1px solid rgb(230 236 228 / 0.12);
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1297,16 +1032,6 @@ html.js .slot-fill[data-shown="true"] {
   .live-orb {
     transform: none !important;
     box-shadow: 0 0 40px rgb(52 232 166 / 0.28) !important;
-  }
-  html.js .seq,
-  html.js .seq-dim,
-  html.js .slot-fill {
-    opacity: 1 !important;
-    transform: none !important;
-    clip-path: none !important;
-  }
-  .preloader {
-    display: none !important;
   }
 }
 

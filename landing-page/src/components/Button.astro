@@ -1,6 +1,6 @@
 ---
 /**
- * Link styled as a button (Ordin: 2px corners, label that scrambles on hover, arrow that swaps).
+ * Link styled as a button (2px corners, an arrow that swaps on hover).
  * With `signup`, the href is the dashboard signup for this page's region and plan;
  * `data-signup-au` / `data-signup-uk` let the region switch swap it without a reload.
  * Colours come from the surrounding band (.tone-dark / .tone-light).
@@ -30,7 +30,7 @@ const finalHref = signup ? signupUrl(region, signup) : href;
   target={external ? '_blank' : undefined}
   rel={external ? 'noopener' : undefined}
 >
-  <span data-scramble><slot /></span>
+  <span><slot /></span>
   {
     arrow && (
       <span class="btn-arrow" aria-hidden="true">

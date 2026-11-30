@@ -2,8 +2,8 @@
  * Sample-call tabs and players.
  * - Tabs follow the ARIA tabs pattern: arrow keys / Home / End move and select; Tab leaves.
  * - Each player plays a real file when `data-audio` is set, otherwise a simulated clock. The
- *   transcript and the agent trace advance in step; the seek bar (a range input over the waveform)
- *   scrubs both. Everything stays readable without playback: it only dims what hasn't happened yet.
+ *   transcript advances in step; the seek bar (a range input over the waveform) scrubs it.
+ *   Everything stays readable without playback: it only dims what hasn't been said yet.
  */
 interface Player {
   stop: () => void;
@@ -20,9 +20,7 @@ function setupPlayer(root: HTMLElement): Player {
   const seek = root.querySelector<HTMLInputElement>('[data-seek]');
   const audio = root.querySelector<HTMLAudioElement>('audio');
   const scroller = root.querySelector<HTMLElement>('[data-transcript]');
-  const traceState = root.querySelector<HTMLElement>('[data-trace-state]');
   const lines = Array.from(root.querySelectorAll<HTMLElement>('.line'));
-  const rows = Array.from(root.querySelectorAll<HTMLElement>('.trace-row'));
   const duration = Number(root.dataset.duration) || 20;
   const playIcon = root.querySelector('[data-icon-play]');
   const pauseIcon = root.querySelector('[data-icon-pause]');
@@ -52,7 +50,6 @@ function setupPlayer(root: HTMLElement): Player {
       seek.setAttribute('aria-valuetext', `${Math.round(clamped)} seconds of ${duration}`);
     }
     const current = mark(lines, clamped);
-    mark(rows, clamped);
     // Keep the spoken line in view inside the transcript box (never scrolls the page).
     if (scroller && current !== lastCurrent && current >= 0) {
       const line = lines[current];
@@ -65,11 +62,10 @@ function setupPlayer(root: HTMLElement): Player {
   };
 
   const clearStates = () => {
-    [...lines, ...rows].forEach((el) => delete el.dataset.state);
+    lines.forEach((el) => delete el.dataset.state);
     delete root.dataset.playing;
     root.style.setProperty('--p', '0%');
     if (seek) seek.value = '0';
-    if (traceState) traceState.textContent = 'idle';
     lastCurrent = -1;
   };
 
@@ -80,7 +76,6 @@ function setupPlayer(root: HTMLElement): Player {
     playIcon?.classList.toggle('hidden', on);
     pauseIcon?.classList.toggle('hidden', !on);
     button.setAttribute('aria-label', on ? label.replace(/^Play/, 'Pause') : label);
-    if (traceState) traceState.textContent = on ? 'live' : 'paused';
   };
 
   const elapsed = () => (audio ? audio.currentTime : offset + (playing ? (performance.now() - startedAt) / 1000 : 0));
@@ -100,7 +95,6 @@ function setupPlayer(root: HTMLElement): Player {
     setPlaying(false);
     offset = 0;
     render(duration);
-    if (traceState) traceState.textContent = 'done';
     window.setTimeout(() => !playing && clearStates(), 1600);
   };
 
@@ -130,7 +124,6 @@ function setupPlayer(root: HTMLElement): Player {
     root.dataset.playing = 'true';
     if (audio) audio.currentTime = offset;
     if (playing) startedAt = performance.now();
-    else if (traceState) traceState.textContent = 'paused';
     render(offset);
   });
 

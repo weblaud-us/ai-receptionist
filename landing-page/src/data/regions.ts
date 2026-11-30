@@ -22,8 +22,8 @@ export interface RegionFacts {
   hosting: { city: string; region: string };
   /** Sample practice used in the console mock-up and demo calls (fictional). */
   practice: { name: string; suburb: string; phone: string; dentist: string };
-  /** A typical implant case: the hero headline, the console's booked lead, the pricing anchor, the
-   *  sample calls and the ROI calculator's default preset all use this one number. */
+  /** A typical implant case: the hero headline, the pricing anchor and the sample calls all use
+   *  this one number. */
   implantValue: number;
   consultFee: number;
   funds: string;

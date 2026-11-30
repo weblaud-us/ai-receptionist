@@ -27,13 +27,13 @@ Settings are build-time `VITE_*` variables: see [.env.example](.env.example).
 | Path | What it is |
 |---|---|
 | `src/pages/index.astro`, `src/pages/uk/index.astro` | The same page prerendered for each region (`/` is `en-AU`, `/uk/` is `en-GB`, with hreflang). |
-| `src/components/LandingPage.astro` | Section order. Each section is its own component. |
+| `src/components/LandingPage.astro` | Section order: Hero (with "Talk to Ava", or the sample calls when the live demo is off), Sample calls, Pricing, FAQ, closing band. Kept short on purpose: detail goes in FAQ answers and the /legal pages, not new sections. |
 | `src/data/regions.ts` | Everything that differs by region: currency, PMS, emergency number, hosting, sample practice. `Regional<T>` makes a missing UK (or AU) value a type error. |
 | `src/data/plans.ts` | Mirror of `AI-receptionist-1/core/billing/plans.py` (dental plans, onboarding fees, overage, trial). |
-| `src/data/scenarios.ts` | The four sample calls, with timed transcript lines, for both regions. |
-| `src/data/faq.ts`, `src/data/site.ts` | FAQ copy; brand, nav and env-driven links. |
-| `src/styles/global.css` | Design tokens (`@theme`), region visibility rules, motion and reduced-motion rules. |
-| `src/scripts/*.ts` | Region switch, mobile menu, hero call sequence, demo player, ROI calculator. |
+| `src/data/scenarios.ts` | The three sample calls, with timed transcript lines, for both regions. Agent lines follow the live agent's greeting and fee rules. |
+| `src/data/faq.ts`, `src/data/site.ts` | FAQ copy (including forwarding, after the call, patient data and the pilot); brand, nav and env-driven links. |
+| `src/styles/global.css` | Design tokens (`@theme`), a capped fluid type scale, region visibility rules, reduced-motion rules. |
+| `src/scripts/*.ts` | Region switch, header and mobile menu (plus the phone-only pilot bar), sample-call player, live demo. `motion/` is deliberately calm: a fade-up per section heading, the orb behind the hero and closing band, the footer reveal. No preloader, smooth-scroll library or pinned scenes. |
 | `public/region-init.js` | Runs in `<head>` before first paint to apply a saved AU/UK choice (an external file because the CSP allows no inline script). |
 
 **Region switch.** Both regions' text is in the HTML (`<R>` and `<Regional>` components); CSS hides
@@ -48,12 +48,12 @@ the dashboard's signup page already reads.
 **Prices** come only from `src/data/plans.ts`. When `plans.py` changes, update `plans.ts`.
 `check:prices` (also run in CI) fails until they match.
 
-**Live demo ("Talk to it now", `LiveDemo.astro` + `src/scripts/live-demo.ts`).** The visitor signs in
+**Live demo ("Talk to Ava", `LiveDemo.astro` + `src/scripts/live-demo.ts`), in the hero.** The visitor signs in
 with Google, taps the orb and talks to the receptionist of a fictional demo practice in the browser,
 with a live transcript and a countdown. Each Google account becomes a lead in the platform dashboard
 (**Demo leads**). It shows only when the build has `VITE_WEB_DEMO=true`, `VITE_API_URL` and
-`VITE_GOOGLE_CLIENT_ID`. `livekit-client` loads on the first tap, and Google's script when the panel
-nears the viewport. To switch it on:
+`VITE_GOOGLE_CLIENT_ID`; without it the hero shows the sample calls instead. `livekit-client` loads on the first tap,
+and Google's script once the page has loaded and the browser is idle. To switch it on:
 
 1. API: `uv run python -m scripts.seed_web_demo`, then `WEB_DEMO_ENABLED=true`, `WEB_DEMO_TENANT_AU` /
    `_GB`, `GOOGLE_SIGNIN_CLIENT_ID`, and this site's origin in `CORS_ORIGINS` (API and worker).
@@ -64,7 +64,8 @@ nears the viewport. To switch it on:
 
 **Sample-call audio.** `uv run python -m scripts.render_sample_calls` (in `AI-receptionist-1/`) renders
 the scripts in `src/data/scenarios.ts` in the agent's real voice into `public/audio/`, with timings in
-`src/data/recordings/`. The next build plays them, with the transcript and trace in step.
+`src/data/recordings/`. The next build plays them, with the transcript in step. Re-render after changing any line:
+recordings are matched to scripts by line count only, so old audio would otherwise play under new text.
 
 ## Deploy
 

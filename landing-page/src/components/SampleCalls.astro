@@ -1,0 +1,175 @@
+---
+/**
+ * Sample calls: one tab per call, and a single-pane player for each (play and seek over the waveform,
+ * the timed transcript, what happened). demo-player.ts runs it; without JavaScript every transcript is
+ * still readable.
+ *
+ * - `layout="section"`: its own band under the hero, when the live demo leads the hero.
+ * - `layout="panel"`: the hero's right column, when the live demo is off. Either way it carries
+ *   `id="calls"`, so the "Sample calls" links land on it.
+ */
+import R from './R.astro';
+import Regional from './Regional.astro';
+import Wave from './Wave.astro';
+import { withRecording } from '../data/recordings';
+import { REGIONS, both } from '../data/regions';
+import { SCENARIOS, SPEAKER_LABEL } from '../data/scenarios';
+import { LINKS } from '../data/site';
+
+interface Props {
+  layout?: 'section' | 'panel';
+}
+const { layout = 'section' } = Astro.props;
+const panel = layout === 'panel';
+
+const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const count = ['', 'one', 'two', 'three', 'four', 'five'][SCENARIOS.length] ?? String(SCENARIOS.length);
+const practice = both((_, f) => f.practice.name);
+const phone = LINKS.demoPhone;
+const hasLine = Boolean(LINKS.demoCall || phone.au || phone.uk);
+const tel = (n: string) => `tel:${n.replace(/[^\d+]/g, '')}`;
+
+const Tag = panel ? 'div' : 'section';
+const attrs = panel
+  ? { id: 'calls' }
+  : { id: 'calls', 'data-tone': 'dark', 'data-orb': 'light', class: 'tone-dark border-t border-[var(--line)]', 'aria-labelledby': 'calls-title' };
+---
+<Tag {...attrs}>
+  <div class:list={[panel ? 'contents' : 'container-page section-pad']}>
+  <div class="calls" data-layout={layout}>
+    {
+      !panel && (
+        <div class="calls-intro">
+          <p class="eyebrow">Sample calls</p>
+          <h2 id="calls-title" class="h2 mt-4 max-w-[16ch]">Prefer to listen? Hear Ava take {count} calls.</h2>
+          <p class="lede mt-5">
+            No microphone or sign-in needed. Each call follows the rules your team would: no guessed prices, no diagnosis, emergencies first.
+          </p>
+        </div>
+      )
+    }
+
+    <div role="tablist" aria-label="Sample calls" class="calls-tabs" data-demo-tabs>
+      {
+        SCENARIOS.map((s, i) => (
+          <button
+            type="button"
+            role="tab"
+            id={`tab-${s.id}`}
+            aria-controls={`panel-${s.id}`}
+            aria-selected={i === 0}
+            tabindex={i === 0 ? 0 : -1}
+            class="calls-tab"
+          >
+            <span class="calls-tab-title"><R v={s.tab} /></span>
+            <span class="calls-tab-time"><R v={both((r) => fmt(withRecording(s.id, r, s.script[r]).duration))} /></span>
+          </button>
+        ))
+      }
+    </div>
+
+    <div class="calls-player glass">
+      {
+        SCENARIOS.map((s, i) => (
+          <div role="tabpanel" id={`panel-${s.id}`} aria-labelledby={`tab-${s.id}`} hidden={i !== 0} tabindex="0">
+            {REGIONS.map((r) => {
+              const sc = withRecording(s.id, r, s.script[r]); // real audio + timing once rendered
+              const tid = `transcript-${s.id}-${r}`;
+              return (
+                <div class={`r-${r}`} data-player data-duration={sc.duration} data-audio={sc.audio ?? ''}>
+                  <div class="border-b border-[var(--line)] px-4 pb-4 pt-5 sm:px-5">
+                    <p class="text-[0.9375rem] text-[var(--fg-2)]">{sc.context}</p>
+                    <div class="mt-4 flex items-center gap-4">
+                      <button
+                        type="button"
+                        data-play
+                        aria-label={`Play sample call: ${sc.title}`}
+                        class="btn btn-primary !h-12 !w-12 shrink-0 !justify-center !gap-0 !p-0"
+                      >
+                        <svg data-icon-play width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path d="M3 1.5v11l9-5.5z" fill="currentColor" /></svg>
+                        <svg data-icon-pause class="hidden" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path d="M3 1.5h3v11H3zM8 1.5h3v11H8z" fill="currentColor" /></svg>
+                      </button>
+                      <div class="demo-scrub relative h-12 min-w-0 flex-1">
+                        <div class="well absolute inset-0 flex items-center overflow-hidden px-3" aria-hidden="true">
+                          <Wave class="h-8 w-full justify-between text-[var(--fg-3)]" bars={56} seed={i * 13 + (r === 'uk' ? 5 : 1)} />
+                          <div class="demo-progress absolute inset-0 flex items-center px-3">
+                            <Wave class="h-8 w-full justify-between text-aqua" bars={56} seed={i * 13 + (r === 'uk' ? 5 : 1)} />
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          data-seek
+                          min="0"
+                          max={sc.duration}
+                          step="0.1"
+                          value="0"
+                          aria-label={`Seek: ${sc.title}`}
+                          aria-valuetext={`0 seconds of ${sc.duration}`}
+                          class="demo-seek absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        />
+                      </div>
+                      <span class="hidden shrink-0 font-mono text-[0.75rem] text-[var(--fg-2)] tnum sm:block" data-time>{fmt(0)} / {fmt(sc.duration)}</span>
+                    </div>
+                    {sc.audio ? (
+                      // The full transcript is printed under the player and linked with aria-describedby.
+                      // eslint-disable-next-line astro/jsx-a11y/media-has-caption
+                      <audio preload="none" src={sc.audio} aria-describedby={tid} />
+                    ) : (
+                      <p class="mt-3 text-[0.8125rem] text-[var(--fg-3)]">Simulated playback with a timed transcript. Recorded audio coming soon.</p>
+                    )}
+                  </div>
+
+                  <ol id={tid} data-transcript class="calls-transcript space-y-1 overflow-y-auto px-2 py-3 sm:px-3" aria-label="Transcript">
+                    {sc.lines.map((l) => (
+                      <li class="line grid grid-cols-1 gap-1 rounded-[2px] px-2 py-2 sm:grid-cols-[4.5rem_minmax(0,1fr)] sm:gap-3" data-at={l.at}>
+                        <span class:list={['text-[0.75rem] font-medium', l.who === 'assistant' ? 'text-aqua' : 'text-[var(--fg-2)]']}>
+                          {SPEAKER_LABEL[l.who]}
+                          <span class="ml-1.5 font-mono font-normal text-[var(--fg-3)] tnum sm:ml-0 sm:block">{fmt(l.at)}</span>
+                        </span>
+                        <span class:list={['min-w-0 text-[0.9375rem] leading-relaxed text-[var(--fg)] [overflow-wrap:anywhere]', l.who === 'system' && 'font-mono text-[0.8125rem]']}>{l.text}</span>
+                      </li>
+                    ))}
+                  </ol>
+
+                  <div class="border-t border-[var(--line)] bg-[rgb(0_0_0/0.22)] px-4 py-4 sm:px-5">
+                    <p class="text-[0.8125rem] text-[var(--fg-3)]">What happened</p>
+                    <ul class="mt-2.5 space-y-2">
+                      {sc.outcome.map((o) => (
+                        <li class="flex gap-2.5 text-[0.875rem] leading-snug text-[var(--fg)]">
+                          <svg class="mt-[3px] shrink-0" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><rect width="12" height="12" rx="1.5" fill="rgb(52 232 166 / .16)" /><path d="M3.25 6.25 5.25 8.25 8.75 4" fill="none" stroke="#34E8A6" stroke-width="1.3" /></svg>
+                          {o}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ))
+      }
+    </div>
+
+    <div class="calls-note">
+      <p class="text-[0.8125rem] text-[var(--fg-3)]">Sample calls with a fictional practice, <R v={practice} />.</p>
+      {
+        hasLine && (
+          <p class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[0.9375rem] text-[var(--fg-2)]">
+            Or ring the demo practice yourself:
+            <Regional as="span" class="contents">
+              <Fragment slot="au">{phone.au && <a href={tel(phone.au)} class="text-link font-mono tnum">{phone.au}</a>}</Fragment>
+              <Fragment slot="uk">{phone.uk && <a href={tel(phone.uk)} class="text-link font-mono tnum">{phone.uk}</a>}</Fragment>
+            </Regional>
+            {LINKS.demoCall && <a href={LINKS.demoCall} target="_blank" rel="noopener" class="text-link">Call from your browser</a>}
+          </p>
+        )
+      }
+    </div>
+  </div>
+  </div>
+</Tag>
+
+<script>
+  import { initDemo } from '../scripts/demo-player';
+  initDemo();
+</script>

@@ -1,9 +1,10 @@
 /**
- * "Talk to it now" (LiveDemo.astro): Google sign-in → tap → a live call with the demo practice.
+ * "Talk to Ava" (LiveDemo.astro, in the hero): Google sign-in → tap → a live call with the demo practice.
  *
- * - Google Identity Services loads only when the panel comes near the viewport; its credential (a
- *   one-hour ID token) is kept in memory only and sent to POST /public/web-demo/start, which records the
- *   lead and returns a LiveKit token for a fresh room.
+ * - Google Identity Services loads once the page has finished loading and the browser is idle (the
+ *   panel is in the first screen, so it must not compete with the headline), or at once when the visitor
+ *   reaches for it first. Its credential (a one-hour ID token) is kept in memory only and sent to
+ *   POST /public/web-demo/start, which records the lead and returns a LiveKit token for a fresh room.
  * - livekit-client is imported on the first tap, so the page pays nothing for it until then.
  * - States follow the agent's own `lk.agent.state` (listening / thinking / speaking). The transcript is
  *   LiveKit's `lk.transcription` text streams, written with textContent (never HTML).
@@ -14,7 +15,7 @@
  *   leaving the visitor in silence.
  * - "What Ava is doing" is the agent's `laudline.activity` text stream (AI-receptionist-1/agent/activity.py):
  *   one JSON event per tool step, updated in place by id (running → done / failed / alert).
- * - "Play the patient" cards put the line to say under the orb; before a call they also start one
+ * - The "Try saying" chips put the line to say under the orb; before a call they also start one
  *   (or, signed out, point at the Google button).
  * - The microphone opens before the demo session starts (mic.ts), so a busy or blocked microphone never
  *   spends a session or sends Ava into an empty room.
@@ -150,6 +151,8 @@ export function initLiveDemo() {
   let soundBlocked = false;
   let joinTimer = 0;
   let signInReady = false;
+  /** One Google setup at a time: the idle load and an early tap must not add the script twice. */
+  let signInSetup: Promise<void> | null = null;
   const segments = new Map<string, HTMLLIElement>();
   const steps = new Map<string, HTMLLIElement>();
 
@@ -187,6 +190,7 @@ export function initLiveDemo() {
     try {
       await loadScript(GIS_SRC);
     } catch {
+      signInSetup = null; // a later tap tries again
       showError("Google sign-in didn't load. Check your connection or ad blocker, then reload the page.");
       return;
     }
@@ -204,6 +208,7 @@ export function initLiveDemo() {
     gid.renderButton(signin, { type: 'standard', theme: 'filled_black', size: 'large', text: 'continue_with', shape: 'rectangular', width: 260 });
     signInReady = true;
   };
+  const ensureSignIn = () => (signInSetup ??= setupSignIn());
 
   /** Signed out and the visitor tapped the orb or a role: show where to sign in (and offer One Tap). */
   const nudgeSignIn = () => {
@@ -218,14 +223,25 @@ export function initLiveDemo() {
       } catch {
         /* the button is still there */
       }
-    } else void setupSignIn();
+    } else void ensureSignIn();
   };
 
+  // After the page has loaded and the browser is idle, and only once the panel is near the viewport
+  // (a visit that starts lower down, e.g. at #pricing, loads it on the way back up).
+  const whenIdle = (fn: () => void) => {
+    // Safari has no requestIdleCallback.
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(fn, { timeout: 3000 });
+    else setTimeout(fn, 1200);
+  };
+  const afterLoad = (fn: () => void) => {
+    if (document.readyState === 'complete') whenIdle(fn);
+    else window.addEventListener('load', () => whenIdle(fn), { once: true });
+  };
   const near = new IntersectionObserver(
     (entries) => {
       if (entries.some((e) => e.isIntersecting)) {
         near.disconnect();
-        void setupSignIn();
+        afterLoad(() => void ensureSignIn());
       }
     },
     { rootMargin: '600px 0px' },
