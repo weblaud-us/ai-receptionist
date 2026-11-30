@@ -71,6 +71,12 @@ _TEST_ENV = {
     "NUMBER_PROVISIONING_ENABLED": "false",
     "TELEPHONY_PROVIDER": "",
     "DASHBOARD_URL": "",
+    "PLATFORM_DASHBOARD_URL": "",
+    "LEGAL_SITE_URL": "",
+    "EMAIL_LINK_BASE_URL": "",
+    "EMAIL_ASSET_BASE_URL": "",
+    "EMAIL_FOOTER_ADDRESS": "",
+    "ADMIN_USERNAME": "admin",       # the legacy env-admin tests sign in as "admin"
 }
 os.environ.update(_TEST_ENV)
 

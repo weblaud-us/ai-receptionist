@@ -194,7 +194,7 @@ async def send_sales_email(db: Any, *, to: str, subject: str, text: str, kind: s
 
 async def _try(db: Any, doc: Dict[str, Any], now: datetime) -> Dict[str, Any]:
     ok = await send_email(doc["to"], doc["subject"], doc["text"], attachments=doc.get("attachments") or None,
-                          reply_to=doc.get("reply_to") or "")
+                          reply_to=doc.get("reply_to") or "", brand=False)   # a person's e-mail, not a system one
     tries = int(doc.get("tries") or 0) + 1
     sets: Dict[str, Any] = {"tries": tries, "last_try_at": now}
     if ok:

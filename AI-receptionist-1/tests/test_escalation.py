@@ -32,7 +32,7 @@ async def sent(monkeypatch):
         out.append(("whatsapp", to, text))
         return True
 
-    async def fake_email(to, subject, text):
+    async def fake_email(to, subject, text, html=None, **kw):
         out.append(("email", to, text))
         return True
 

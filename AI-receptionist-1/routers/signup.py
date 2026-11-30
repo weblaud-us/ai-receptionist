@@ -25,6 +25,7 @@ from config import settings
 from core import ratelimit
 from core.auth import Principal, current_user, service as auth_service
 from core.billing import plans
+from core.integrations import email_templates as mails
 from core.integrations.email import send_email
 from core.repositories import Repos
 from core.repositories.repos import UsersStore
@@ -94,9 +95,8 @@ async def public_plans(country: str = "", currency: str = "", vertical: str = ""
 async def _send_verification(user_id: str, email: str) -> bool:
     token = await auth_service.start_email_verification(user_id)
     link = auth_service.dashboard_link(f"/verify-email?token={token}")
-    return await send_email(email, "Confirm your e-mail for LaudLine",
-                            f"Welcome! Confirm your e-mail address to finish setting up your AI receptionist:\n\n"
-                            f"{link}\n\nThe link works for 3 days. If you didn't sign up, ignore this e-mail.")
+    msg = mails.verify_signup(link)
+    return await send_email(email, "Confirm your e-mail for LaudLine", msg.text, html=msg.html)
 
 
 @signup_router.post("")

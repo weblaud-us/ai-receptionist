@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field
 from config import settings
 from core import ratelimit
 from core.auth import Principal, require_platform_admin, service as auth_service
+from core.integrations import email_templates as mails
 from core.integrations.email import send_email
 from core.phone import digits
 from core.prompts.verticals import vertical_catalog
@@ -166,14 +167,9 @@ async def _check_number_free(e164: str) -> None:
 
 
 async def _welcome_owner(tenant_name: str, email: str, link: Optional[str]) -> bool:
-    if link:
-        body = (f"Your AI receptionist for {tenant_name} is set up.\n\n"
-                f"Choose your password to sign in (this link works for 7 days):\n{link}\n\n"
-                "From the dashboard you can see every call, change what your assistant says, and manage bookings.")
-    else:
-        body = (f"You now have access to {tenant_name}'s AI receptionist.\n\n"
-                f"Sign in with your existing account: {auth_service.dashboard_link('/login')}")
-    return await send_email(email, f"LaudLine: your AI receptionist for {tenant_name} is ready", body)
+    msg = mails.welcome_owner(tenant_name, link)
+    return await send_email(email, f"LaudLine: your AI receptionist for {tenant_name} is ready", msg.text,
+                            html=msg.html)
 
 
 @platform_router.post("/tenants")

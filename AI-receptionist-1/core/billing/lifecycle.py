@@ -30,6 +30,8 @@ from pymongo.errors import DuplicateKeyError
 from config import settings
 from core.billing import plans, stripe_api
 from core.billing.usage import aware, utcnow
+from core.integrations import email_layout as el
+from core.integrations import email_templates as mails
 from core.integrations.email import send_email
 from core.repositories import Repos
 from core.repositories.repos import TenantsStore, UsersStore
@@ -63,10 +65,12 @@ async def owner_emails(db: Any, tenant: TenantConfig) -> List[str]:
     return emails
 
 
-async def email_owners(db: Any, tenant: TenantConfig, subject: str, text: str) -> int:
+async def email_owners(db: Any, tenant: TenantConfig, subject: str, body: "str | el.Message") -> int:
+    """`body`: a branded email_layout.Message, or plain text (wrapped in the layout by send_email)."""
+    text, html = (body.text, body.html) if isinstance(body, el.Message) else (body, None)
     sent = 0
     for to in await owner_emails(db, tenant):
-        sent += int(await send_email(to, subject, text))
+        sent += int(await send_email(to, subject, text, html))
     return sent
 
 
@@ -189,14 +193,7 @@ async def cancel(db: Any, tenant: TenantConfig, *, billing_extra: Optional[Dict[
     await apply(db, tenant, billing, status="cancelled", audit="billing.cancelled", actor=actor)
     if first_time:
         when = billing["delete_after"].strftime("%d %B %Y")
-        await email_owners(db, tenant, f"LaudLine for {tenant.name} is cancelled",
-                           f"Your subscription has ended. Calls to your number are now forwarded to your "
-                           f"transfer number (or callers are asked to call back).\n\n"
-                           f"Your data is kept until {when}; download it any time before then from "
-                           f"{dashboard('/billing')} (Export all data). After that date your calls, transcripts, "
-                           f"contacts, appointments and recordings are deleted and your AI number is released.\n\n"
-                           f"Changed your mind? Re-subscribe from the same page before {when} and everything "
-                           f"comes back as it was.")
+        await email_owners(db, tenant, f"LaudLine for {tenant.name} is cancelled", mails.cancelled(tenant.name, when))
     return "cancelled"
 
 
@@ -235,9 +232,7 @@ async def on_checkout_completed(db: Any, session: Dict[str, Any]) -> str:
                 await apply(db, refreshed, {"trial_used": True}, status="trial")
                 status = "trial"
     if first:
-        await email_owners(db, tenant, "You're in — let's set up LaudLine",
-                           f"Thanks for signing up. Finish setting up {tenant.name} here; most practices are answering calls within days: "
-                           f"{dashboard('/onboarding')}")
+        await email_owners(db, tenant, "You're in — let's set up LaudLine", mails.checkout_welcome(tenant.name))
     return status
 
 
@@ -298,9 +293,7 @@ async def on_invoice_paid(db: Any, invoice: Dict[str, Any]) -> str:
     was_unpaid = tenant.status in ("past_due", "suspended")
     await apply(db, tenant, billing, status="active", audit="billing.paid")
     if was_unpaid:
-        await email_owners(db, tenant, "Payment received — you're back on",
-                           f"Thanks — your payment went through and {tenant.name}'s receptionist is answering "
-                           f"calls again.")
+        await email_owners(db, tenant, "Payment received — you're back on", mails.payment_received(tenant.name))
     return "active"
 
 
@@ -316,12 +309,7 @@ async def on_payment_failed(db: Any, invoice: Dict[str, Any]) -> str:
     status = "suspended" if tenant.status == "suspended" else "past_due"
     await apply(db, tenant, billing, status=status, audit="billing.payment_failed")
     if tenant.status not in ("past_due", "suspended"):
-        await email_owners(db, tenant, "Your payment didn't go through",
-                           f"We couldn't charge your card for {tenant.name}'s AI receptionist. We'll retry "
-                           f"automatically over the next few days. To avoid any interruption, update your card: "
-                           f"{dashboard('/billing')}\n\nIf it isn't fixed within {settings.PAST_DUE_SUSPEND_DAYS} "
-                           f"days, calls will be forwarded to your transfer number instead of being answered "
-                           f"by the assistant.")
+        await email_owners(db, tenant, "Your payment didn't go through", mails.payment_failed(tenant.name, settings.PAST_DUE_SUSPEND_DAYS))
     return status
 
 

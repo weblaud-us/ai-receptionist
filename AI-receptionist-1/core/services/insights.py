@@ -36,7 +36,6 @@ import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
-from config import settings
 from core.repositories import Repos
 from core.tenancy.models import TenantConfig
 from core.timeutils import business_now
@@ -200,47 +199,74 @@ def previous_month(tenant: TenantConfig, now: Optional[datetime] = None) -> tupl
     return last_month.astimezone(timezone.utc), this_month.astimezone(timezone.utc), last_month.strftime("%Y-%m")
 
 
-def report_text(tenant: TenantConfig, r: Dict[str, Any], title: str, *, unanswered: Sequence[str] = ()) -> str:
+def report_message(tenant: TenantConfig, r: Dict[str, Any], title: str, *, unanswered: Sequence[str] = (),
+                   eyebrow: str = "", extra: Sequence[Any] = ()) -> Any:
+    """The owner report (weekly, monthly, pilot) as a branded e-mail; `.text` is the plain version.
+    `extra`: blocks added after the numbers (the pilot report's reply prompt)."""
+    from core.integrations import email_layout as el
+
     money = f"{r['est_booking_value']:,.0f} {r['currency']}" if r["est_booking_value"] else ""
-    lines = [title, ""]
+    blocks: List[Any] = []
     if not r["calls_answered"] and not r["bookings"]:
-        lines.append("Your assistant didn't answer any calls in this period. If that's unexpected, check that "
-                     "call forwarding is on (Phone numbers in the dashboard).")
+        preheader = "Your assistant didn't answer any calls in this period."
+        blocks += [el.Callout("Your assistant didn't answer any calls in this period. If that's unexpected, check "
+                              "that call forwarding is on (Phone numbers in the dashboard).", title="No calls yet"),
+                   el.Button("Check call forwarding", el.link("/phone"))]
     else:
-        lines += [f"• {r['calls_answered']} calls answered ({r['minutes']} minutes)",
-                  f"• {r['would_have_missed']} of them would otherwise have been missed"
-                  + (" (after hours)" if tenant.answering_mode == "all_calls" else ""),
-                  f"• {r['bookings']} bookings made by your assistant" + (f", worth about {money}" if money else ""),
-                  f"• {r['leads'] + r['messages']} messages and job requests taken",
-                  f"• {r['transfers']} calls passed to your team"]
-        if r.get("transfers_failed"):
-            lines.append(f"• {r['transfers_failed']} transfers nobody picked up: check who answers your staff line")
+        calls, booked = r["calls_answered"], r["bookings"]
+        preheader = (f"{calls} call{'s' if calls != 1 else ''} answered, {booked} booking{'s' if booked != 1 else ''}"
+                     + (f" worth about {money}" if money else "") + ".")
+        after = " (after hours)" if tenant.answering_mode == "all_calls" else ""
+        taken = r["leads"] + r["messages"]
+        tiles = [
+            el.Stat(f"{calls:,}", "Calls answered", f"{r['minutes']} minutes",
+                    text=f"{calls} calls answered ({r['minutes']} minutes)"),
+            el.Stat(f"{r['would_have_missed']:,}", "Would have been missed", after.strip(" ()"),
+                    text=f"{r['would_have_missed']} of them would otherwise have been missed{after}"),
+            el.Stat(f"{booked:,}", "Bookings made", f"worth about {money}" if money else "",
+                    text=f"{booked} bookings made by your assistant" + (f", worth about {money}" if money else "")),
+        ]
         if r["handled_without_human_pct"] is not None:
-            lines.append(f"• {r['handled_without_human_pct']:.0f}% handled start to finish without your team")
+            tiles.append(el.Stat(f"{r['handled_without_human_pct']:.0f}%", "Handled without your team",
+                                 text=f"{r['handled_without_human_pct']:.0f}% handled start to finish without your team"))
+        else:
+            tiles.append(el.Stat(f"{taken:,}", "Messages and requests", text=f"{taken} messages and job requests taken"))
+        details = [f"{r['transfers']} calls passed to your team"]
+        if r["handled_without_human_pct"] is not None:
+            details.insert(0, f"{taken} messages and job requests taken")
+        if r.get("transfers_failed"):
+            n = r["transfers_failed"]
+            details.append(f"{n} transfer{'s' if n != 1 else ''} nobody picked up: check who answers your staff line")
         if r["latency_p50_s"] is not None:
-            lines.append(f"• Typical response time: {r['latency_p50_s']:.1f} seconds")
+            details.append(f"Typical response time: {r['latency_p50_s']:.1f} seconds")
+        blocks += [el.Stats(tiles), el.Bullets(details), el.Button("See every call", el.link("/results"))]
         d = r.get("dental")
         if d:
             w = d["by_window"]
-            lines += ["", "For your practice:",
-                      f"• {d['overflow_calls_answered']} calls answered while reception couldn't "
-                      f"({w['lunch_break']} at lunch, {w['after_hours']} after hours, {w['busy_overflow']} while busy)",
-                      f"• {d['consultations_booked']} implant and cosmetic consultations booked",
-                      f"• {d['cosmetic_leads']} treatment enquiries qualified for your coordinator",
-                      f"• {d['emergency_triages_captured']} dental emergencies triaged"]
+            lines = [f"{d['overflow_calls_answered']} calls answered while reception couldn't "
+                     f"({w['lunch_break']} at lunch, {w['after_hours']} after hours, {w['busy_overflow']} while busy)",
+                     f"{d['consultations_booked']} implant and cosmetic consultations booked",
+                     f"{d['cosmetic_leads']} treatment enquiries qualified for your coordinator",
+                     f"{d['emergency_triages_captured']} dental emergencies triaged"]
             if d.get("missed_call_sms_recoveries"):
-                lines.append(f"• {d['missed_call_sms_recoveries']} missed callers texted a booking link")
+                lines.append(f"{d['missed_call_sms_recoveries']} missed callers texted a booking link")
             if d.get("recall_texts_sent"):
-                lines.append(f"• {d['recall_texts_sent']} overdue patients sent a recall text, "
+                lines.append(f"{d['recall_texts_sent']} overdue patients sent a recall text, "
                              f"{d['reactivation_bookings_attributed']} booked within 14 days")
             if d["estimated_pipeline_value_minor"]:
-                lines.append("• Estimated treatment pipeline: "
+                lines.append("Estimated treatment pipeline: "
                              + money_minor(d["estimated_pipeline_value_minor"], d["currency"]))
+            blocks.append(el.Section("For your practice", [el.Bullets(lines)]))
     if unanswered:
-        lines += ["", "Questions it couldn't answer — add the answers in Knowledge and it will next time:"]
-        lines += [f"  – {q}" for q in unanswered[:10]]
-    if settings.DASHBOARD_URL:
-        lines += ["", f"See every call: {settings.DASHBOARD_URL.rstrip('/')}/results"]
-    lines += ["", "You get this e-mail because you're the owner contact for this business. "
-                  "Turn it off under Settings → Notifications."]
-    return "\n".join(lines)
+        blocks.append(el.Section("Questions it couldn't answer", [
+            el.P("Add the answers in Knowledge and your assistant will know them next time."),
+            el.Bullets(list(unanswered[:10])),
+            el.LinkLine("Add answers in Knowledge", el.link("/knowledge"))]))
+    blocks += list(extra)
+    return el.message(title.rstrip(":"), *blocks, preheader=preheader, eyebrow=eyebrow,
+                      reason=el.owner_reason(tenant.name) + " Turn it off under Settings → Notifications.",
+                      manage=el.notification_settings())
+
+
+def report_text(tenant: TenantConfig, r: Dict[str, Any], title: str, *, unanswered: Sequence[str] = ()) -> str:
+    return report_message(tenant, r, title, unanswered=unanswered).text

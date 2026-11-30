@@ -49,6 +49,7 @@ from config import settings
 from core.auth import TenantPrincipal, require_tenant, service as auth_service
 from core.integrations import whatsapp as wa_api
 from core.phone import digits
+from core.integrations import email_templates as mails
 from core.integrations.email import send_email
 from core.prompts.verticals import get_vertical, vertical_catalog
 from core.repositories.base import utcnow
@@ -1376,9 +1377,8 @@ async def invite(body: InviteBody, request: Request, tp: TenantPrincipal = Depen
     token = await auth_service.create_invite(tenant_id=tp.tenant.id, email=body.email, role=body.role,
                                              invited_by=tp.user.user_id, resource_id=resource_id)
     link = auth_service.dashboard_link(f"/accept-invite?token={token}")
-    sent = await send_email(body.email, f"You're invited to {tp.tenant.name}",
-                            f"{tp.user.name or tp.user.email} invited you to manage {tp.tenant.name}'s AI receptionist.\n\n"
-                            f"Accept within 7 days: {link}")
+    msg = mails.team_invite(tp.user.name or tp.user.email, tp.tenant.name, link)
+    sent = await send_email(body.email, f"You're invited to {tp.tenant.name}", msg.text, html=msg.html)
     await _audit(tp, request, "team.invite", "user", body.email, {"role": body.role, "resource_id": resource_id})
     return {"success": True, "emailed": sent, "link": link}
 

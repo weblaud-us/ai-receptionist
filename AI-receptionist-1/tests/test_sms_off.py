@@ -62,7 +62,7 @@ async def test_patient_messages_go_by_whatsapp_or_not_at_all(monkeypatch):
 async def test_an_urgent_alert_falls_back_to_email_when_only_sms_was_chosen(monkeypatch):
     mails: list = []
 
-    async def fake_email(to, subject, text):
+    async def fake_email(to, subject, text, html=None, **kw):
         mails.append((to, subject))
         return True
 
@@ -150,7 +150,7 @@ def test_the_code_is_read_digit_by_digit_twice():
 async def test_an_owner_who_chose_sms_gets_email_instead(monkeypatch):
     mails: list = []
 
-    async def fake_email(to, subject, text):
+    async def fake_email(to, subject, text, html=None, **kw):
         mails.append(subject)
         return True
 

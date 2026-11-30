@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field
 
 from config import settings
 from core.auth import Principal, current_user, service
+from core.integrations import email_templates as mails
 from core.integrations.email import send_email
 from core.repositories.repos import UsersStore
 from database.mongodb import get_db
@@ -212,9 +213,8 @@ async def forgot(body: ForgotBody):
     token = await service.start_password_reset(body.email)
     if token:
         link = service.dashboard_link(f"/reset-password?token={token}")
-        sent = await send_email(body.email, "Reset your password",
-                                f"Use this link within an hour to choose a new password:\n\n{link}\n\n"
-                                "If you didn't ask for this, ignore this e-mail.")
+        msg = mails.password_reset(link)
+        sent = await send_email(body.email, "Reset your password", msg.text, html=msg.html)
         if not sent:
             logger.info("Password reset link created (e-mail not configured); user must ask an admin")
     return {"success": True}
@@ -271,9 +271,8 @@ async def change_password(body: ChangePasswordBody, user: Principal = Depends(cu
     signed_out = await service.change_password(user_id, body.current_password, body.new_password,
                                                keep_refresh_token=rcpt_refresh)
     logger.info("Password changed for user %s (%d other sessions signed out)", user_id, signed_out)
-    await send_email(user.email, "Your LaudLine password was changed",
-                     "The password for your LaudLine account was just changed, and any other devices were "
-                     "signed out.\n\nIf this wasn't you, reset your password now and tell your administrator.")
+    msg = mails.password_changed(user.email)
+    await send_email(user.email, "Your LaudLine password was changed", msg.text, html=msg.html)
     return {"success": True, "signed_out": signed_out}
 
 
@@ -282,9 +281,9 @@ async def change_email(body: ChangeEmailBody, user: Principal = Depends(current_
     user_id = _own_account(user)
     started = await service.start_email_change(user_id, body.password, body.new_email)
     link = service.dashboard_link(f"/confirm-email?token={started['token']}")
-    emailed = await send_email(started["new_email"], "Confirm your new e-mail for LaudLine",
-                               "Open this link within 24 hours to use this address for your LaudLine "
-                               f"account:\n\n{link}\n\nIf you didn't ask for this, ignore this e-mail.")
+    msg = mails.confirm_new_email(started["new_email"], link)
+    emailed = await send_email(started["new_email"], "Confirm your new e-mail for LaudLine", msg.text,
+                               html=msg.html)
     if not emailed:
         if settings.is_development:
             logger.info("E-mail change link (development, e-mail not sent): %s", link)
@@ -306,9 +305,8 @@ async def confirm_email_change(body: TokenBody):
     new_email = done["user"].get("email")
     logger.info("E-mail changed for user %s", done["user"]["_id"])
     if done["old_email"] and done["old_email"] != new_email:
-        await send_email(done["old_email"], "Your LaudLine e-mail was changed",
-                         f"Your LaudLine account now signs in with {new_email}.\n\n"
-                         "If this wasn't you, contact your administrator straight away.")
+        msg = mails.email_changed(new_email)
+        await send_email(done["old_email"], "Your LaudLine e-mail was changed", msg.text, html=msg.html)
     return {"success": True, "email": new_email}
 
 

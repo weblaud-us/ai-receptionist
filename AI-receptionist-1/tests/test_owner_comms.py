@@ -62,7 +62,7 @@ async def test_the_monday_summary_goes_once_a_week_and_not_to_pilots(db, monkeyp
 
     sent: list = []
 
-    async def fake_email(to, subject, text):
+    async def fake_email(to, subject, text, html=None, **kw):
         sent.append((to, subject, text))
         return True
 

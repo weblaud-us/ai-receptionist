@@ -20,7 +20,8 @@ from typing import Any, Dict, Optional
 from config import settings
 from core.billing import metering, plans
 from core.billing.reconcile import reconcile_usage
-from core.billing.lifecycle import apply, dashboard, email_owners, owner_emails
+from core.billing.lifecycle import apply, email_owners, owner_emails
+from core.integrations import email_templates as mails
 from core.integrations.email import send_email
 from core.billing.usage import (
     ALERT_PERCENTS, aware, included_minutes, on_trial, period_key, period_window, refresh_period_usage, utcnow,
@@ -65,23 +66,9 @@ async def usage_alerts(db: Any, tenant: TenantConfig, seconds: float, now: datet
     what = "pilot minutes" if trial else "included minutes"
     cur = plans.billing_currency(tenant.currency)
     extra = money(plans.OVERAGE_PER_MIN.get(cur, plans.OVERAGE_USD_PER_MIN), cur)
-    if newest >= 100:
-        subject = f"You've used all your {what}"
-        if capped:
-            body = (f"{tenant.name} has used all {included} {what} ({used} min). New calls are now forwarded to "
-                    f"your transfer number, or callers are asked to call back.\n\n"
-                    + ("Subscribe to a plan to keep the assistant answering: " if trial else
-                       "Turn off the hard cap or upgrade to keep the assistant answering: ") + dashboard("/billing"))
-        else:
-            body = (f"{tenant.name} has used all {included} {what} this period ({used} min). The assistant keeps "
-                    f"answering; extra minutes are billed at {extra} each on your next invoice.\n\n"
-                    f"Upgrade or set a hard cap: {dashboard('/billing')}")
-    else:
-        subject = f"You've used {newest}% of your {what}"
-        body = (f"{tenant.name} has used {used} of {included} {what} this period. "
-                + ("At 100 % new calls will be forwarded instead of answered. " if capped
-                   else f"Nothing changes at 100 % — extra minutes are {extra} each. ")
-                + f"Details: {dashboard('/billing')}")
+    subject = mails.usage_alert_subject(newest, what)
+    body = mails.usage_alert(tenant.name, percent=newest, used=used, included=included, what=what,
+                             capped=capped, trial=trial, extra=extra)
     await email_owners(db, tenant, subject, body)
     return 1
 
@@ -91,11 +78,7 @@ async def suspend_overdue(db: Any, tenant: TenantConfig, now: datetime) -> bool:
     if tenant.status != "past_due" or since is None or now - since < timedelta(days=settings.PAST_DUE_SUSPEND_DAYS):
         return False
     await apply(db, tenant, {}, status="suspended", audit="billing.suspended", actor="billing-job")
-    await email_owners(db, tenant, "LaudLine is paused",
-                       f"We still haven't been able to charge your card, so {tenant.name}'s assistant has stopped "
-                       f"answering. Calls are being forwarded to your transfer number (or callers are asked to call "
-                       f"back) — nobody hears silence.\n\nUpdate your card to switch it back on immediately: "
-                       f"{dashboard('/billing')}")
+    await email_owners(db, tenant, "LaudLine is paused", mails.paused(tenant.name))
     return True
 
 
@@ -108,10 +91,7 @@ async def offboard(db: Any, tenant: TenantConfig, now: datetime) -> Dict[str, in
         res = await db.tenants.update_one({"_id": tenant.id, "billing.final_warning_at": None},
                                           {"$set": {"billing.final_warning_at": now}})
         if res.modified_count:
-            await email_owners(db, tenant, "Final notice: your data will be deleted",
-                               f"{tenant.name}'s calls, transcripts, contacts, appointments and recordings will be "
-                               f"permanently deleted on {delete_after:%d %B %Y}, and your AI phone number released. "
-                               f"Download a copy or re-subscribe before then: {dashboard('/billing')}")
+            await email_owners(db, tenant, "Final notice: your data will be deleted", mails.final_notice(tenant.name, delete_after))
             out["warned"] = 1
     if release_after and now >= release_after:
         for n in await PhoneNumbersStore(db).for_tenant(tenant.id):
@@ -129,10 +109,9 @@ async def offboard(db: Any, tenant: TenantConfig, now: datetime) -> Dict[str, in
             return out                            # never delete while a number could still route calls here
         emails = await owner_emails(db, tenant)
         await offboarding.delete_tenant_data(db, tenant)
+        msg = mails.data_deleted(tenant.name)
         for to in emails:
-            await send_email(to, "Your data has been deleted",
-                             f"As promised when you cancelled, all of {tenant.name}'s data has now been deleted "
-                             f"and its AI phone number released. Thanks for having tried us.")
+            await send_email(to, "Your data has been deleted", msg.text, msg.html)
         out["deleted"] = 1
     return out
 

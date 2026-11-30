@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from config import settings
+from core.integrations import email_layout as el
 from core.integrations.email import send_email
 from core.notifications import notify_contact
 from core.repositories import Repos
@@ -161,6 +162,11 @@ async def send_reminders(t: TenantConfig, now: datetime) -> int:
 # ── daily digest ─────────────────────────────────────────────────────────────
 
 async def digest_text(t: TenantConfig, day_start: datetime, day_end: datetime) -> Optional[str]:
+    msg = await digest_message(t, day_start, day_end)
+    return msg.text if msg else None
+
+
+async def digest_message(t: TenantConfig, day_start: datetime, day_end: datetime) -> Optional[el.Message]:
     repos = Repos(get_db(), t.id)
     calls = await repos.calls.find({"started_at": {"$gte": day_start, "$lt": day_end}}, limit=5000,
                                    projection={"outcome": 1, "duration_s": 1})
@@ -172,19 +178,35 @@ async def digest_text(t: TenantConfig, day_start: datetime, day_end: datetime) -
     unanswered = await repos.unanswered.find({"status": "open", "created_at": {"$gte": day_start, "$lt": day_end}}, limit=10)
     if not calls and not waiting:
         return None
-    lines = [f"Today at {t.name}:", "",
-             f"• {len(calls)} call{'s' if len(calls) != 1 else ''} answered "
-             f"({round(sum(c.get('duration_s') or 0 for c in calls) / 60)} minutes)",
-             f"• {booked} booking{'s' if booked != 1 else ''} made by your assistant",
-             f"• {waiting} message{'s' if waiting != 1 else ''} or job request{'s' if waiting != 1 else ''} waiting for you"]
+    return digest_email(t.name, calls=len(calls), minutes=round(sum(c.get("duration_s") or 0 for c in calls) / 60),
+                        booked=booked, waiting=waiting, outcomes=outcomes,
+                        questions=[u["question"] for u in unanswered if u.get("question")])
+
+
+def digest_email(business: str, *, calls: int, minutes: int, booked: int, waiting: int,
+                 outcomes: Dict[str, int], questions: List[str]) -> el.Message:
+    n = calls
+    blocks: List[Any] = [el.Stats([
+        el.Stat(f"{n:,}", "Calls answered", f"{minutes} minutes",
+                text=f"{n} call{'s' if n != 1 else ''} answered ({minutes} minutes)"),
+        el.Stat(f"{booked:,}", "Bookings made", text=f"{booked} booking{'s' if booked != 1 else ''} made by your assistant"),
+        el.Stat(f"{waiting:,}", "Waiting for you", "messages and job requests",
+                text=f"{waiting} message{'s' if waiting != 1 else ''} or job request{'s' if waiting != 1 else ''} "
+                     "waiting for you"),
+    ])]
     if outcomes:
-        lines.append("• Outcomes: " + ", ".join(f"{k} {v}" for k, v in sorted(outcomes.items(), key=lambda x: -x[1])))
-    if unanswered:
-        lines += ["", "Questions your assistant couldn't answer (add answers in Knowledge):"]
-        lines += [f"  – {u['question']}" for u in unanswered]
-    if settings.DASHBOARD_URL:
-        lines += ["", f"Open the dashboard: {settings.DASHBOARD_URL.rstrip('/')}/"]
-    return "\n".join(lines)
+        blocks.append(el.Bullets(["Outcomes: " + ", ".join(
+            f"{k.replace('_', ' ')} {v}" for k, v in sorted(outcomes.items(), key=lambda x: -x[1]))]))
+    if questions:
+        blocks.append(el.Section("Questions your assistant couldn't answer", [
+            el.P("Add the answers in Knowledge and it will know them next time."),
+            el.Bullets(questions),
+            el.LinkLine("Add answers in Knowledge", el.link("/knowledge"))]))
+    blocks.append(el.Button("Open the dashboard", el.link("/")))
+    return el.message(f"Today at {business}", *blocks, eyebrow="Daily summary",
+                      preheader=f"{n} call{'s' if n != 1 else ''} answered, {booked} booked, {waiting} waiting for you.",
+                      reason=el.owner_reason(business) + " Turn it off under Settings → Notifications.",
+                      manage=el.notification_settings())
 
 
 async def maybe_send_digest(t: TenantConfig, now: datetime, raw: Dict[str, Any]) -> bool:
@@ -202,10 +224,10 @@ async def maybe_send_digest(t: TenantConfig, now: datetime, raw: Dict[str, Any])
         {"$set": {"jobs.digest_sent_on": local.date().isoformat()}})
     if claimed.modified_count != 1:
         return False
-    text = await digest_text(t, day_start, day_start + timedelta(days=1))
-    if text is None:
+    msg = await digest_message(t, day_start, day_start + timedelta(days=1))
+    if msg is None:
         return False
-    return await send_email(t.notifications.owner_email, f"{t.name}: today's calls", text)
+    return await send_email(t.notifications.owner_email, f"{t.name}: today's calls", msg.text, html=msg.html)
 
 
 # ── transcript retention ─────────────────────────────────────────────────────
@@ -279,6 +301,14 @@ async def _claim(t: TenantConfig, field: str, value: str) -> bool:
     return res.modified_count == 1
 
 
+def _period(t: TenantConfig, since: datetime, until: datetime) -> str:
+    """'23 – 29 Nov', in the business's own time zone."""
+    a = since.astimezone(ZoneInfo(t.timezone))
+    b = (until - timedelta(seconds=1)).astimezone(ZoneInfo(t.timezone))
+    return (f"{a.day} – {b.day} {b:%b}" if (a.month, a.year) == (b.month, b.year)
+            else f"{a.day} {a:%b} – {b.day} {b:%b}")
+
+
 async def _unanswered_questions(t: TenantConfig, since: datetime, until: datetime) -> List[str]:
     rows = await Repos(get_db(), t.id).unanswered.find(
         {"status": "open", "created_at": {"$gte": since, "$lt": until}}, limit=10)
@@ -300,9 +330,11 @@ async def maybe_send_monthly_report(t: TenantConfig, now: datetime) -> bool:
         return False
     report = await insights.value_report(get_db(), t, since, until)
     month = since.astimezone(ZoneInfo(t.timezone)).strftime("%B")
-    text = insights.report_text(t, report, f"Your assistant at {t.name} in {month}:",
-                                unanswered=await _unanswered_questions(t, since, until))
-    return await send_email(t.notifications.owner_email, f"{t.name}: your assistant in {month}", text)
+    msg = insights.report_message(t, report, f"Your assistant at {t.name} in {month}",
+                                  unanswered=await _unanswered_questions(t, since, until),
+                                  eyebrow=f"Monthly report · {month}")
+    return await send_email(t.notifications.owner_email, f"{t.name}: your assistant in {month}", msg.text,
+                            html=msg.html)
 
 
 async def maybe_send_weekly_report(t: TenantConfig, now: datetime) -> bool:
@@ -323,9 +355,11 @@ async def maybe_send_weekly_report(t: TenantConfig, now: datetime) -> bool:
         return False
     since, until = now - timedelta(days=7), now
     report = await insights.value_report(get_db(), t, since, until)
-    text = insights.report_text(t, report, f"Last week at {t.name}:",
-                                unanswered=await _unanswered_questions(t, since, until))
-    return await send_email(t.notifications.owner_email, f"{t.name}: your assistant last week", text)
+    msg = insights.report_message(t, report, f"Last week at {t.name}",
+                                  unanswered=await _unanswered_questions(t, since, until),
+                                  eyebrow="Weekly report · " + _period(t, since, until))
+    return await send_email(t.notifications.owner_email, f"{t.name}: your assistant last week", msg.text,
+                            html=msg.html)
 
 
 async def maybe_send_pilot_report(t: TenantConfig, now: datetime) -> bool:
@@ -341,13 +375,14 @@ async def maybe_send_pilot_report(t: TenantConfig, now: datetime) -> bool:
         return False
     since, until = now - timedelta(days=7), now
     report = await insights.value_report(get_db(), t, since, until)
-    text = insights.report_text(t, report, f"Pilot week report for {t.name} (last 7 days):",
-                                unanswered=await _unanswered_questions(t, since, until))
-    text += ("\n\nOn our weekly call we'll go through anything that went wrong. Reply to this e-mail with "
-             "a score from 1 to 10 for how the assistant did this week.")
-    ok = await send_email(t.notifications.owner_email, f"{t.name}: pilot week report", text)
+    msg = insights.report_message(
+        t, report, f"Your pilot week at {t.name}", unanswered=await _unanswered_questions(t, since, until),
+        eyebrow="Pilot report · " + _period(t, since, until),
+        extra=[el.Callout("On our weekly call we'll go through anything that went wrong. Reply to this e-mail "
+                          "with a score from 1 to 10 for how the assistant did this week.", title="How did it do?")])
+    ok = await send_email(t.notifications.owner_email, f"{t.name}: pilot week report", msg.text, html=msg.html)
     if settings.PILOT_REPORT_BCC:
-        await send_email(settings.PILOT_REPORT_BCC, f"[pilot] {t.name}: week report", text)
+        await send_email(settings.PILOT_REPORT_BCC, f"[pilot] {t.name}: week report", msg.text, html=msg.html)
     return ok
 
 

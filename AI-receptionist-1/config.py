@@ -163,6 +163,13 @@ class Settings(BaseSettings):
     # ── Transactional e-mail (Resend) ─────────────────────
     RESEND_API_KEY: str = Field(default="")
     EMAIL_FROM:     str = Field(default="")   # e.g. "LaudLine <hello@yourdomain.com>" — set SPF/DKIM/DMARC first
+    # Branded e-mail layout. Navigation links ("See every call", "Open billing") use EMAIL_LINK_BASE_URL
+    # (empty = DASHBOARD_URL); one-time token links (reset, invite, verify) always use DASHBOARD_URL, the
+    # server whose database issued the token. The logo is <EMAIL_ASSET_BASE_URL>/email/laudline-logo.png
+    # (empty = LEGAL_SITE_URL; neither = a text wordmark).
+    EMAIL_LINK_BASE_URL:  str = Field(default="")
+    EMAIL_ASSET_BASE_URL: str = Field(default="")
+    EMAIL_FOOTER_ADDRESS: str = Field(default="")   # optional postal address line in every e-mail's footer
 
     # ── Meta WhatsApp Cloud API ───────────────────────────
     META_WA_VERIFY_TOKEN:    str = Field(default="")

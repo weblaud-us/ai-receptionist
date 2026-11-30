@@ -20,13 +20,23 @@ def configured() -> bool:
 
 
 async def send_email(to: str, subject: str, text: str, html: Optional[str] = None, *,
-                     attachments: Optional[List[Dict[str, str]]] = None, reply_to: str = "") -> bool:
-    """`attachments`: [{"filename", "content" (base64), "content_type"?}] (e.g. a calendar invite)."""
+                     attachments: Optional[List[Dict[str, str]]] = None, reply_to: str = "",
+                     brand: bool = True) -> bool:
+    """`attachments`: [{"filename", "content" (base64), "content_type"?}] (e.g. a calendar invite).
+    Without `html`, a plain body goes out in the branded layout too (email_layout.wrap_plain); pass
+    `brand=False` for e-mails that must look personal (sales e-mails to prospects)."""
     if not to or "@" not in to:
         return False
     if not configured():
         logger.info("E-mail (not sent, RESEND_API_KEY unset): to=%s subject=%s", to, subject)
         return False
+    if html is None and brand:
+        try:
+            from core.integrations.email_layout import wrap_plain
+
+            html = wrap_plain(subject, text)
+        except Exception:
+            logger.warning("Branded layout failed for %r; sending plain text", subject, exc_info=True)
     payload: Dict[str, object] = {"from": settings.EMAIL_FROM, "to": [to], "subject": subject[:200], "text": text}
     if html:
         payload["html"] = html

@@ -147,7 +147,7 @@ async def test_monthly_report_is_sent_once_on_the_first(db, monkeypatch):
     await _calls(db, t.id, datetime(2026, 11, 20, tzinfo=timezone.utc), [{"outcome": "booked", "after_hours": True}])
     sent = []
 
-    async def fake_send(to, subject, text):
+    async def fake_send(to, subject, text, html=None, **kw):
         sent.append((to, subject, text))
         return True
 
@@ -175,7 +175,7 @@ async def test_pilot_report_goes_out_on_mondays_to_pilots_only(db, monkeypatch):
     plain = await _tenant("ten_B")
     sent = []
 
-    async def fake_send(to, subject, text):
+    async def fake_send(to, subject, text, html=None, **kw):
         sent.append(to)
         return True
 
