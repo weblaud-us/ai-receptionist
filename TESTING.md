@@ -25,6 +25,7 @@ steps for each feature area live in [docs/](docs/) and are linked below.
 | Test phone call | see [docs/TELEPHONY_TESTING.md](docs/TELEPHONY_TESTING.md) | LiveKit dev project, Linphone | free in development |
 | Latency report | `uv run python -m scripts.latency_report --channel phone` | calls in the database | free |
 | Synthetic call / load test | `uv run python -m scripts.synthetic_call --tenant <id>` | LiveKit, a running worker | LLM + speech usage |
+| Speech-to-text on real audio | `uv run python -m scripts.stt_benchmark scratch/stt/` (Docker on Windows) | WAV clips + a `.txt` of what was said, `DEEPGRAM_API_KEY` | speech-to-text usage |
 
 **Before you push:** backend tests, ruff, mypy, and the frontend lint/build must all pass. CI runs
 the same checks (see [CI](#ci)). If you changed the prompt, the model or a tool, run the evals too.
