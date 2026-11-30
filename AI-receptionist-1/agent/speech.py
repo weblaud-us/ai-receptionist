@@ -297,6 +297,94 @@ class PhraseGuard:
         return self._scan(final=True)
 
 
+class ToolTextGuard:
+    """Text no caller should hear (comparison report item 8, after Dograh's spoken_tool_call_guard.py): a tool
+    call the model wrote out as text instead of calling it, `{...}` JSON, `[pauses]`-style stage directions and
+    `snake_case` tool names with their arguments. clean_for_speech only strips the brackets, so without this
+    "book_appointment({"slot_id": ...})" would be read out as "book appointment slot id…". This happens more on
+    the fallback LLM. Runs first, on the raw stream: braces and brackets are dropped with everything inside
+    them (quote-aware), and the trailing word is held until it's whole, so a name split across chunks
+    ("book_" + "appointment") is still caught. An e-mail address with an underscore is kept."""
+
+    MAX_SKIP = 2000          # an unclosed brace this long is malformed: stop dropping
+    MAX_HOLD = 300
+
+    _IDENT = r"(?:\bfunctions\.|(?<![@.\w]))[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b(?![\w.+-]*@)"
+    _CALL_RE = re.compile(_IDENT + r"(?:\s*\([^()]*\))?\.?")
+    _OPEN_CALL_RE = re.compile(_IDENT + r"\s*\([^()]*$")
+
+    def __init__(self, on_drop: Optional[Callable[[str], None]] = None) -> None:
+        self.on_drop = on_drop
+        self._buf = ""
+        self._closer = ""          # "}" or "]" while skipping
+        self._depth = 0
+        self._skipped = 0
+        self._in_str = False
+        self._esc = False
+        self.dropped = False
+
+    def _hit(self, what: str) -> None:
+        if not self.dropped:
+            logger.warning("Dropped %s from the agent's speech", what)
+        self.dropped = True
+        if self.on_drop:
+            self.on_drop(what)
+
+    def _skip(self, ch: str) -> None:
+        self._skipped += 1
+        if self._closer == "}" and self._in_str:
+            if self._esc:
+                self._esc = False
+            elif ch == "\\":
+                self._esc = True
+            elif ch == '"':
+                self._in_str = False
+        elif self._closer == "}" and ch == '"':
+            self._in_str = True
+        elif ch == ("{" if self._closer == "}" else "["):
+            self._depth += 1
+        elif ch == self._closer:
+            self._depth -= 1
+        if self._depth == 0 or self._skipped > self.MAX_SKIP:
+            self._depth, self._closer, self._in_str, self._esc = 0, "", False, False
+
+    def push(self, text: str) -> str:
+        kept: List[str] = []
+        for ch in text or "":
+            if self._depth:
+                self._skip(ch)
+            elif ch in "{[":
+                self._hit("JSON" if ch == "{" else "a bracketed aside")
+                self._closer, self._depth, self._skipped = ("}" if ch == "{" else "]"), 1, 0
+            else:
+                kept.append(ch)
+        text = self._buf + "".join(kept)
+        cut = len(text)
+        if (m := self._OPEN_CALL_RE.search(text)) and len(text) - m.start() <= self.MAX_HOLD:
+            cut = m.start()                                   # "book_appointment(slot=…" waits for its ")"
+        else:
+            space = max(text.rfind(" "), text.rfind("\n"))
+            if space < len(text) - 1:
+                cut = space + 1 if space >= 0 else 0          # the last word may still be growing
+            if len(text) - cut > self.MAX_HOLD:
+                cut = len(text)
+        ready, self._buf = text[:cut], text[cut:]
+        return self._strip(ready)
+
+    def flush(self) -> str:
+        rest, self._buf = self._buf, ""
+        self._depth, self._closer = 0, ""
+        return self._strip(rest)
+
+    def _strip(self, text: str) -> str:
+        if not text:
+            return text
+        out = self._CALL_RE.sub("", text)
+        if out != text:
+            self._hit("a tool name")
+        return out
+
+
 class ClinicalGuard(PhraseGuard):
     """Replaces medicine / dose / diagnosis talk with SAFE_LINE."""
 
@@ -425,6 +513,7 @@ async def clean_stream(text: AsyncIterable[str], on_guard: Optional[Callable[[st
     guards, the "um" limiter (per call), numbers in words, then the practice's own pronunciations
     (`say_as`). The guards hold back a word that may still be growing, so the later steps see whole words.
     `english=False` (a call switched to another language): no English number words and no "um" limiter."""
+    tool_text = ToolTextGuard()
     clinical = ClinicalGuard(on_guard)
     honesty = HonestyGuard(on_honesty)
     numbers: Any = NumberBuffer() if english else _PassThrough()
@@ -435,10 +524,10 @@ async def clean_stream(text: AsyncIterable[str], on_guard: Optional[Callable[[st
     if hesitations is not None:
         hesitations.begin_reply()
     async for chunk in text:
-        ready = numbers.push(limit(honesty.push(clinical.push(clean_for_speech(chunk)))))
+        ready = numbers.push(limit(honesty.push(clinical.push(clean_for_speech(tool_text.push(chunk))))))
         if ready:
             yield say(ready)
-    tail = limit(honesty.push(clinical.flush()) + honesty.flush())
+    tail = limit(honesty.push(clinical.push(clean_for_speech(tool_text.flush())) + clinical.flush()) + honesty.flush())
     rest = numbers.push(tail) + numbers.flush()
     if rest:
         yield say(rest)
