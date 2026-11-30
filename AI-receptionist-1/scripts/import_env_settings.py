@@ -32,7 +32,10 @@ async def main(apply: bool, overwrite: bool) -> None:
     await connect_db(ensure_indexes=False)
     try:
         db = get_db()
-        await ps.refresh(0, db=db)
+        if not await ps.refresh(0, db=db, timeout=30):
+            # Without the saved values, "already saved" and the deletable lines would be wrong: stop.
+            raise SystemExit("Couldn't read the saved settings from the database. Nothing was saved; don't "
+                             "delete anything from .env. Check MONGODB_URI and try again.")
         stored = dict(ps._state["values"])
         found = ps.from_env()
         todo = {k: v for k, v in found.items() if overwrite or k not in stored}

@@ -36,7 +36,8 @@ logger = logging.getLogger(__name__)
 COLLECTION = "platform_settings"
 HISTORY = "platform_settings_history"
 REFRESH_S = 30.0
-READ_TIMEOUT_S = 0.5
+READ_TIMEOUT_S = 1.0           # a refresh once this process has read the settings before
+FIRST_READ_TIMEOUT_S = 8.0     # the first read: it also opens the database connection
 MIN_REASON = 10
 
 
@@ -274,7 +275,8 @@ BOOT_VALUES: Dict[str, Any] = {k: getattr(settings, k) for k in EDITABLE}
 _FROM_ENV: frozenset[str] = frozenset(k for k in EDITABLE if k in settings.model_fields_set)
 _adapters: Dict[str, TypeAdapter] = {}
 
-_state: Dict[str, Any] = {"loaded_at": 0.0, "rev": 0, "values": {}, "updated_at": None, "updated_by": ""}
+_state: Dict[str, Any] = {"loaded_at": 0.0, "rev": 0, "values": {}, "updated_at": None, "updated_by": "",
+                          "read_ok": False}
 _applied: set[str] = set()
 
 
@@ -314,22 +316,31 @@ def apply(values: Dict[str, Any]) -> None:
         _applied.discard(key)
 
 
-async def refresh(max_age_s: float = REFRESH_S, *, db: Any = None) -> bool:
+async def refresh(max_age_s: float = REFRESH_S, *, db: Any = None, timeout: Optional[float] = None) -> bool:
     """Re-read this environment's settings if the last read is older than `max_age_s`. Never raises: without a
-    database, or on a slow read, the last values stay. True when something was read."""
+    database, or on a slow read, the last values stay. True when the read succeeded.
+
+    The client connects lazily, so a process's first read also pays for DNS, TLS and server selection (seconds
+    on Atlas): it gets FIRST_READ_TIMEOUT_S. Until one read has succeeded this process runs on .env values, which
+    are wrong once .env no longer has them, so that one must not be cut short. Later reads keep the call path fast.
+    """
     now = time.monotonic()
     if now - _state["loaded_at"] < max_age_s:
         return False
     _state["loaded_at"] = now
+    limit = timeout if timeout is not None else (READ_TIMEOUT_S if _state["read_ok"] else FIRST_READ_TIMEOUT_S)
     try:
         if db is None:
             from database.mongodb import get_db
 
             db = get_db()
-        doc = await asyncio.wait_for(db[COLLECTION].find_one({"_id": env_name()}), READ_TIMEOUT_S)
-    except Exception:
-        logger.debug("Platform settings not read; keeping the current values", exc_info=True)
+        doc = await asyncio.wait_for(db[COLLECTION].find_one({"_id": env_name()}), limit)
+    except Exception as e:
+        logger.warning("Platform settings (%s) not read within %.1f s (%s); keeping the current values%s",
+                       env_name(), limit, type(e).__name__,
+                       "" if _state["read_ok"] else ": this process runs on its .env values until a read succeeds")
         return False
+    _state["read_ok"] = True
     _remember(doc or {})
     return True
 
@@ -352,7 +363,7 @@ def reset_for_tests() -> None:
     for key in list(_applied):
         setattr(settings, key, BOOT_VALUES[key])
     _applied.clear()
-    _state.update(loaded_at=0.0, rev=0, values={}, updated_at=None, updated_by="")
+    _state.update(loaded_at=0.0, rev=0, values={}, updated_at=None, updated_by="", read_ok=False)
 
 
 # ── Validating and saving ────────────────────────────────────────────────────

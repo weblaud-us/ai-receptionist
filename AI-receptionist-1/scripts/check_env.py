@@ -168,9 +168,11 @@ async def check_admin_settings() -> Result:
 
     client: AsyncIOMotorClient = AsyncIOMotorClient(settings.MONGODB_URI, serverSelectionTimeoutMS=6000)
     try:
-        await platform_settings.refresh(0, db=client[settings.MONGODB_DB_NAME])
+        read = await platform_settings.refresh(0, db=client[settings.MONGODB_DB_NAME], timeout=15)
     finally:
         client.close()
+    if not read:
+        return "FAIL", "couldn't read the settings saved in the platform admin: calls would run on .env values"
     saved = platform_settings._state["values"]
     in_env = platform_settings.from_env()
     if not saved:

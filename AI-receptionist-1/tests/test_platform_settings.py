@@ -143,3 +143,37 @@ async def test_a_business_user_cannot_see_platform_settings(db, client):
     await auth_service.create_user(email="owner@hd.test", password=PASSWORD, tenant_id="ten_hd", role="owner")
     token = client.post("/auth/login", json={"email": "owner@hd.test", "password": PASSWORD}).json()["access_token"]
     assert client.get("/platform/settings", headers={"Authorization": f"Bearer {token}"}).status_code == 403
+
+
+class _SlowDb:
+    """A database whose read takes `delay` seconds (a cold Atlas connection)."""
+
+    def __init__(self, delay: float, doc=None):
+        self.delay, self.doc = delay, doc
+
+    def __getitem__(self, _name):
+        return self
+
+    async def find_one(self, _q):
+        import asyncio
+
+        await asyncio.sleep(self.delay)
+        return self.doc
+
+
+async def test_the_first_read_may_take_as_long_as_opening_the_connection(monkeypatch, caplog):
+    monkeypatch.setattr(ps, "FIRST_READ_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(ps, "READ_TIMEOUT_S", 0.05)
+    doc = {"_id": "development", "rev": 2, "values": {"TRIAL_DAYS": 9}}
+    assert await ps.refresh(0, db=_SlowDb(0.2, doc))          # slow, but within the first-read limit
+    assert settings.TRIAL_DAYS == 9
+    with caplog.at_level("WARNING", logger="core.platform_settings"):
+        assert not await ps.refresh(0, db=_SlowDb(0.2, {**doc, "values": {"TRIAL_DAYS": 3}}))   # later: short limit
+    assert settings.TRIAL_DAYS == 9 and "not read within" in caplog.text
+
+
+async def test_a_failed_first_read_says_the_process_is_on_env_values(monkeypatch, caplog):
+    monkeypatch.setattr(ps, "FIRST_READ_TIMEOUT_S", 0.05)
+    with caplog.at_level("WARNING", logger="core.platform_settings"):
+        assert not await ps.refresh(0, db=_SlowDb(0.2))
+    assert "runs on its .env values" in caplog.text
