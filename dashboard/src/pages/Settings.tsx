@@ -8,6 +8,7 @@ import { IntegrationsPanel } from '@/components/app/integrations-card'
 import { RecallCard } from '@/components/app/recall-card'
 import { OnCallCard } from '@/components/app/on-call-card'
 import { ConfirmationCallsCard } from '@/components/app/confirmation-calls-card'
+import { UndeliveredAlertsCard } from '@/components/app/undelivered-alerts-card'
 import { SimpleSelect } from '@receptionist/shared/components/simple-select'
 import { Badge } from '@receptionist/shared/components/ui/badge'
 import { Button } from '@receptionist/shared/components/ui/button'
@@ -329,6 +330,7 @@ function BusinessTab() {
             </div>
           </CardContent>
         </Card>
+        <UndeliveredAlertsCard />
         {draft.confirmation_calls && (
           <ConfirmationCallsCard value={draft.confirmation_calls} available={!!ctx.outbound_calls_available}
             onChange={(v) => set({ confirmation_calls: v })} />

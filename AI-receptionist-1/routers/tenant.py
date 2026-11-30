@@ -242,6 +242,14 @@ async def get_settings(tp: TenantPrincipal = Depends(_staff)):
     return {"tenant": _tenant_view(tp), "editable": sorted(EDITABLE_FIELDS), "can_edit": tp.can("admin")}
 
 
+@tenant_router.get("/settings/undelivered-alerts")
+async def undelivered_alerts(tp: TenantPrincipal = Depends(_staff)):
+    """Owner alerts still being retried, or given up on after 24 hours (core/services/notification_outbox.py)."""
+    from core.services import notification_outbox
+
+    return {"alerts": [_clean(a) for a in await notification_outbox.undelivered(tp.repos())]}
+
+
 @tenant_router.patch("/settings")
 async def patch_settings(body: Dict[str, Any], request: Request, tp: TenantPrincipal = Depends(_admin)):
     if tp.tenant.is_legacy:

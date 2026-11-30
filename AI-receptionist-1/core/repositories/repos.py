@@ -144,6 +144,10 @@ class WaOutboxRepo(TenantRepo):
     collection = "wa_outbox"               # WhatsApp messages staff sent from the dashboard + Meta delivery status
 
 
+class NotificationOutboxRepo(TenantRepo):
+    collection = "notification_outbox"     # owner alerts that failed and are being retried (notification_outbox.py)
+
+
 class Repos:
     """All of one tenant's repositories, built once per request / call."""
 
@@ -170,6 +174,7 @@ class Repos:
         self.rooms = RoomsRepo(db, tenant_id)
         self.bookings = BookingsRepo(db, tenant_id)
         self.wa_outbox = WaOutboxRepo(db, tenant_id)
+        self.notification_outbox = NotificationOutboxRepo(db, tenant_id)
         self.pms_compensations = PmsCompensationsRepo(db, tenant_id)
         self.escalations = EscalationsRepo(db, tenant_id)
         self.waitlist = WaitlistRepo(db, tenant_id)

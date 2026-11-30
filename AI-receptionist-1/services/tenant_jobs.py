@@ -20,6 +20,7 @@ jobs worker (jobs/worker.py) when REDIS_URL is set, otherwise by the API process
 - confirmation calls — the day before, for patients the WhatsApp reminder missed (Phase 2.5).
 - escalations     — alerts the next on-call person when an urgent call isn't acknowledged (Phase 2.3).
 - PMS rollbacks   — retries cancelling practice-diary bookings that couldn't be saved here (P0-09).
+- owner alerts    — retries owner alerts whose first send failed (core/services/notification_outbox.py).
 
 Every reminder and digest is claimed with an atomic update before it is sent, so several job
 workers (or a retry) never send one twice.
@@ -113,6 +114,12 @@ async def advance_escalations(t: TenantConfig, now: datetime) -> int:
     from core.services import escalation
 
     return await escalation.run_due(t, now) if t.escalation.enabled else 0
+
+
+async def retry_owner_alerts(t: TenantConfig, now: datetime) -> int:
+    from core.services import notification_outbox
+
+    return await notification_outbox.run_due(t, now)
 
 
 async def retry_pms_rollbacks(t: TenantConfig, now: datetime) -> int:
@@ -392,7 +399,7 @@ async def run_once(now: Optional[datetime] = None) -> Dict[str, int]:
     now = now or utcnow()
     stats = {"tenants": 0, "synced": 0, "reminders": 0, "digests": 0, "purged": 0, "recordings_deleted": 0,
              "monthly_reports": 0, "pilot_reports": 0, "pms_synced": 0, "leads_purged": 0, "chats_purged": 0, "weekly_reports": 0,
-             "recall_texts": 0, "pms_rollbacks": 0, "escalations": 0,
+             "recall_texts": 0, "pms_rollbacks": 0, "escalations": 0, "alerts_retried": 0,
              "confirmation_calls": 0, "web_demo_purged": 0}
     raw_docs = {d["_id"]: d for d in await TenantsStore(get_db()).list(limit=10_000)}
     for t in await active_tenants():
@@ -409,6 +416,7 @@ async def run_once(now: Optional[datetime] = None) -> Dict[str, int]:
                           ("pilot_reports", maybe_send_pilot_report(t, now)),
                           ("weekly_reports", maybe_send_weekly_report(t, now)),
                           ("pms_rollbacks", retry_pms_rollbacks(t, now)),
+                          ("alerts_retried", retry_owner_alerts(t, now)),
                           ("escalations", advance_escalations(t, now)),
                           ("confirmation_calls", start_confirmation_calls(t, now)),
                           ("web_demo_purged", web_demo.purge_demo_tenant(get_db(), t.id, now))):

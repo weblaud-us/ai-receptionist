@@ -5,7 +5,8 @@ Owner and caller notifications (Roadmap Task 2.9), fire-and-forget.
     notify_contact(tenant, phone, text)            → WhatsApp (with consent) / SMS
 
 Each channel is optional and failures are logged, never raised: a caller must never wait on, or
-hear about, a notification problem.
+hear about, a notification problem. An owner alert that fails on a channel that is set up is kept and
+retried by the jobs tick (core/services/notification_outbox.py), so a provider's bad minute loses nothing.
 """
 
 from __future__ import annotations
@@ -42,9 +43,49 @@ def _owner_whatsapp_numbers(t: TenantConfig) -> List[str]:
     return [n.strip() for n in raw.split(",") if n.strip()]
 
 
+def channel_ready(t: TenantConfig, channel: str) -> bool:
+    """The channel is set up, so a failed send is worth retrying (an unset one would fail forever)."""
+    if channel == "whatsapp":
+        return wa_api.configured(t.integrations.whatsapp.phone_number_id or None)
+    if channel == "sms":
+        return settings.SMS_ENABLED and sms_api.configured()
+    if channel == "email":
+        return email_api.configured()
+    return False
+
+
+async def send_on_channel(t: TenantConfig, channel: str, to: str, subject: str, text: str) -> bool:
+    """One owner alert to one address. `text` is final (prefix included); `subject` is e-mail only."""
+    if channel == "whatsapp":
+        return await wa_api.send_text(to, text, t.integrations.whatsapp.phone_number_id or None)
+    if channel == "sms":
+        return await sms_api.send_sms(to, text)
+    if channel == "email":
+        return await email_api.send_email(to, subject, text)
+    return False
+
+
+async def _deliver(t: TenantConfig, event: str, channel: str, to: str, text: str, *, subject: str = "",
+                   urgent: bool = False) -> bool:
+    """Send now; if a channel that is set up fails, keep the alert for the jobs tick to retry
+    (core/services/notification_outbox.py). Returns whether it got through now."""
+    try:
+        ok = await send_on_channel(t, channel, to, subject, text)
+    except Exception:
+        logger.warning("Owner alert %s for %s by %s raised", event, t.id, channel, exc_info=True)
+        ok = False
+    if not ok and channel_ready(t, channel):
+        from core.services import notification_outbox
+
+        await notification_outbox.queue(t, event=event, channel=channel, to=to, text=text, subject=subject,
+                                        urgent=urgent)
+    return ok
+
+
 async def notify_owner(t: TenantConfig, event: str, text: str, *, subject: Optional[str] = None,
                        urgent: bool = False) -> Dict[str, bool]:
-    """Send `text` to the owner over every channel configured for `event`. Returns per-channel result."""
+    """Send `text` to the owner over every channel configured for `event`. Returns per-channel result.
+    A send that fails on a channel that is set up is retried later by the jobs tick."""
     channels = set(getattr(t.notifications, event, None) or [])
     if urgent:
         channels |= set(t.notifications.on_urgent or [])
@@ -53,40 +94,42 @@ async def notify_owner(t: TenantConfig, event: str, text: str, *, subject: Optio
     results: Dict[str, bool] = {}
     prefix = f"{t.name}: "
 
-    wa_numbers = _owner_whatsapp_numbers(t)
-    if wa_numbers and ("whatsapp" in channels or "sms" in channels or t.is_legacy):
-        pnid = t.integrations.whatsapp.phone_number_id or None
+    async def whatsapp_all(body: str) -> bool:
         ok = True
         for n in wa_numbers:
-            ok = await wa_api.send_text(n, prefix + text, pnid) and ok
-        results["whatsapp"] = ok
+            ok = await _deliver(t, event, "whatsapp", n, body, urgent=urgent) and ok
+        return ok
+
+    wa_numbers = _owner_whatsapp_numbers(t)
+    if wa_numbers and ("whatsapp" in channels or "sms" in channels or t.is_legacy):
+        results["whatsapp"] = await whatsapp_all(prefix + text)
 
     if "sms" in channels and t.notifications.owner_phone and settings.SMS_ENABLED:
-        results["sms"] = await sms_api.send_sms(t.notifications.owner_phone, prefix + text)
+        results["sms"] = await _deliver(t, event, "sms", t.notifications.owner_phone, prefix + text, urgent=urgent)
 
     if "email" in channels and t.notifications.owner_email:
         title = subject or f"{t.name} — {event.replace('on_', '').replace('_', ' ')}"
-        results["email"] = await email_api.send_email(
-            t.notifications.owner_email, ("URGENT: " + title) if urgent else title, text)
+        results["email"] = await _deliver(t, event, "email", t.notifications.owner_email, text,
+                                          subject=("URGENT: " + title) if urgent else title, urgent=urgent)
 
     if "call" in channels and urgent and t.notifications.owner_phone and settings.SMS_ENABLED:
         # Phase 3/4: place an outbound call through the LiveKit outbound trunk. For now, SMS again.
-        results.setdefault("sms", await sms_api.send_sms(t.notifications.owner_phone, "URGENT — " + prefix + text))
+        if "sms" not in results:
+            results["sms"] = await _deliver(t, event, "sms", t.notifications.owner_phone,
+                                            "URGENT — " + prefix + text, urgent=urgent)
 
     if urgent and not any(results.values()):
         # An urgent alert (a dental emergency) must reach someone. Without SMS, fall back to every
         # owner channel there is, whatever the event's own settings say.
         if wa_numbers and "whatsapp" not in results:
-            pnid = t.integrations.whatsapp.phone_number_id or None
-            ok = True
-            for n in wa_numbers:
-                ok = await wa_api.send_text(n, "URGENT — " + prefix + text, pnid) and ok
-            results["whatsapp"] = ok
-        if t.notifications.owner_email and not results.get("email"):
-            results["email"] = await email_api.send_email(
-                t.notifications.owner_email, "URGENT: " + (subject or f"{t.name} — urgent call"), text)
+            results["whatsapp"] = await whatsapp_all("URGENT — " + prefix + text)
+        if t.notifications.owner_email and "email" not in results:
+            results["email"] = await _deliver(t, event, "email", t.notifications.owner_email, text,
+                                              subject="URGENT: " + (subject or f"{t.name} — urgent call"),
+                                              urgent=urgent)
         if not any(results.values()):
-            logger.error("Urgent alert for %s reached nobody: set an owner e-mail or WhatsApp number", t.id)
+            logger.error("Urgent alert for %s reached nobody now (failed sends are retried): set an owner e-mail "
+                         "or WhatsApp number", t.id)
 
     if not results:
         logger.info("No owner notification channel configured for %s (%s)", t.id, event)

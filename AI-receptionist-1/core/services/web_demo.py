@@ -38,7 +38,8 @@ REGIONS = ("au", "uk")
 MAX_SESSIONS = 20
 # What a demo practice keeps only briefly: everything a visitor's call can create except the call itself.
 DIARY_COLLECTIONS = ("appointments", "slot_locks", "contacts", "messages", "leads", "conversations",
-                     "unanswered", "waitlist", "waitlist_offers", "escalations", "wa_outbox")
+                     "unanswered", "waitlist", "waitlist_offers", "escalations", "wa_outbox",
+                     "notification_outbox")
 
 
 def demo_tenant_ids() -> set[str]:
