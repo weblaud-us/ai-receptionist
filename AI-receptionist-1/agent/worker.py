@@ -55,7 +55,8 @@ from agent.health import attach_provider_health, attach_stall_counter  # noqa: E
 from agent.persistence import CallRecorder, load_contact, record_contact_call  # noqa: E402
 from agent.profile import VoiceProfile, resolve_profile, unassigned_profile  # noqa: E402
 from agent.receptionist import (  # noqa: E402
-    BusyLineAgent, DtmfWatcher, ReceptionistAgent, ServiceUnavailableAgent, SilenceWatcher, UnassignedNumberAgent,
+    BusyLineAgent, CallTimeLimit, DtmfWatcher, ReceptionistAgent, ServiceUnavailableAgent, SilenceWatcher,
+    UnassignedNumberAgent,
 )
 from agent.session_factory import build_session, endpointing, noise_filter  # noqa: E402
 from agent.state import CallState  # noqa: E402
@@ -310,10 +311,13 @@ async def entrypoint(ctx: JobContext) -> None:
     agent.history_task = asyncio.create_task(_load_history(agent, state))
 
     demo_timers: list[asyncio.TimerHandle] = []
+    time_limit: list[CallTimeLimit] = []
 
     async def _on_shutdown(reason: str) -> None:
         for handle in demo_timers:
             handle.cancel()
+        for limit in time_limit:
+            limit.cancel()
         stop_counting_stalls()
         await concurrency.release(profile.business_id, state.call_id)
         await recorder.finish(reason)
@@ -331,6 +335,8 @@ async def entrypoint(ctx: JobContext) -> None:
     recorder.start()
     if state.web_demo_lead_id:                     # landing-page demo: a hard cap with a wrap-up line
         demo_timers.extend(web_demo_calls.start_timers(session, settings.WEB_DEMO_MAX_SECONDS))
+    else:                                          # the practice's max_call_minutes, wrap-up a minute before
+        time_limit.append(CallTimeLimit(session, state, profile.tenant.agent.max_call_minutes * 60))
     # While the greeting plays: fetch this week's diary so "when can I come in?" doesn't wait on the PMS.
     asyncio.create_task(prefetch_availability(state.tool_context().repos(), profile.tenant))
     asyncio.create_task(record_contact_call(state))

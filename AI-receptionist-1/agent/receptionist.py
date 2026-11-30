@@ -10,6 +10,7 @@ The receptionist Agent (Roadmap Tasks 1.5–1.7).
   with its own speech-to-text, voice and turn detection (core/languages.py); "English" switches back.
 - A turn that is only "so…" / "um…" gets no reply: the caller is still finding their words.
 - Silence: "are you still there?", then a polite goodbye if the line stays quiet.
+- Time limit: the practice's max_call_minutes, with a wrap-up a minute before (CallTimeLimit).
 """
 
 from __future__ import annotations
@@ -529,3 +530,57 @@ class SilenceWatcher:
                                        allow_interruptions=False)
             await goodbye.wait_for_playout()
             await hang_up("silence")
+
+
+CALL_LIMIT_WRAP_UP_BEFORE_S = 60.0   # the wrap-up starts a minute before the practice's limit
+CALL_LIMIT_GOODBYE_TIMEOUT_S = 15.0  # the goodbye may not hold the line open longer than this
+CALL_LIMIT_WRAP_UP = ("This call is close to its time limit. Finish what you are doing now. If something is still "
+                      "open, offer to take a message so the team can call them back. Don't mention a time limit.")
+CALL_LIMIT_GOODBYE = ("This call has to end now. In one short sentence, thank the caller, say the team will follow up "
+                      "on anything still open, and say goodbye. Don't ask a question.")
+
+
+class CallTimeLimit:
+    """
+    The practice's `max_call_minutes` (default 15), enforced: a minute before it, the agent is told to wrap up
+    (offer a message for anything still open); at the limit it says goodbye in the call's language and hangs up.
+    Without it a caller left on hold music, or a prank call, keeps a line and a worker busy indefinitely.
+    A call already handed to a person is never cut off.
+    """
+
+    def __init__(self, session: Any, state: CallState, max_seconds: float) -> None:
+        self.session = session
+        self.state = state
+        loop = asyncio.get_running_loop()
+        self._handles = [
+            loop.call_later(max(max_seconds - CALL_LIMIT_WRAP_UP_BEFORE_S, max_seconds / 2), self._wrap_up),
+            loop.call_later(max_seconds, lambda: asyncio.ensure_future(self._end())),
+        ]
+
+    def cancel(self) -> None:
+        for handle in self._handles:
+            handle.cancel()
+
+    def _with_a_person(self) -> bool:
+        return self.state.transfer == "ok"
+
+    def _wrap_up(self) -> None:
+        if self._with_a_person():
+            return
+        try:
+            self.session.generate_reply(instructions=CALL_LIMIT_WRAP_UP)
+        except Exception:
+            logger.debug("Time-limit wrap-up failed", exc_info=True)
+
+    async def _end(self) -> None:
+        if self._with_a_person():
+            return
+        logger.info("Call %s reached its %d-minute limit; ending it", self.state.call_id,
+                    self.state.profile.tenant.agent.max_call_minutes)
+        self.state.ended_reason = "time_limit"
+        try:
+            goodbye = self.session.generate_reply(instructions=CALL_LIMIT_GOODBYE, allow_interruptions=False)
+            await asyncio.wait_for(goodbye.wait_for_playout(), CALL_LIMIT_GOODBYE_TIMEOUT_S)
+        except Exception:
+            logger.warning("Call %s: time-limit goodbye failed; hanging up anyway", self.state.call_id, exc_info=True)
+        await hang_up("time_limit")
