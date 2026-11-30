@@ -34,6 +34,28 @@ EDGE_CERTBOT_CONF="$(setting EDGE_CERTBOT_CONF)"       # its /etc/letsencrypt vo
 EDGE_CERTBOT_WWW="$(setting EDGE_CERTBOT_WWW)"         # its /var/www/certbot (webroot) volume
 SITE_FILE="${EDGE_SITES_DIR}/laudline.conf"
 
+# Landing "Talk to Ava": the build needs the Google sign-in client id the API checks sign-ins against.
+# When dev-server.env leaves VITE_GOOGLE_CLIENT_ID empty, take the backend's own (GOOGLE_SIGNIN_CLIENT_ID,
+# else GOOGLE_OAUTH_CLIENT_ID, the API's fallback), so the two always match and the demo never quietly
+# disappears from the site. Exported values beat --env-file ones in docker compose.
+backend_setting() { grep -E "^[[:space:]]*$1=" "$BACKEND_ENV" | tail -n1 | cut -d= -f2- | sed -E 's/[[:space:]]+#.*$//' | tr -d "\"' " || true; }
+if [ -z "$(setting VITE_GOOGLE_CLIENT_ID)" ]; then
+  VITE_GOOGLE_CLIENT_ID="$(backend_setting GOOGLE_SIGNIN_CLIENT_ID)"
+  [ -n "$VITE_GOOGLE_CLIENT_ID" ] || VITE_GOOGLE_CLIENT_ID="$(backend_setting GOOGLE_OAUTH_CLIENT_ID)"
+  export VITE_GOOGLE_CLIENT_ID
+fi
+demo_status() {
+  if [ "$(setting VITE_WEB_DEMO)" = "false" ]; then
+    echo "==> landing: \"Talk to Ava\" OFF (VITE_WEB_DEMO=false in $ENV_FILE)"
+  elif [ -z "${VITE_GOOGLE_CLIENT_ID:-$(setting VITE_GOOGLE_CLIENT_ID)}" ]; then
+    echo "==> landing: \"Talk to Ava\" OFF: no Google client id (set GOOGLE_SIGNIN_CLIENT_ID in $BACKEND_ENV)" >&2
+  elif [ "$(backend_setting WEB_DEMO_ENABLED)" != "true" ]; then
+    echo "==> landing: \"Talk to Ava\" shown, but WEB_DEMO_ENABLED isn't true in $BACKEND_ENV: calls won't start" >&2
+  else
+    echo "==> landing: \"Talk to Ava\" ON"
+  fi
+}
+
 files=(-f deploy/docker-compose.dev-server.yml)
 [ -n "$EDGE_NETWORK" ] && files+=(-f deploy/docker-compose.dev-server.edge.yml)
 compose() { docker compose --env-file "$ENV_FILE" "${files[@]}" "$@"; }
@@ -117,6 +139,7 @@ case "$cmd" in
       git pull --ff-only
     fi
     echo "==> build and start"
+    demo_status
     profiles=()
     if [ "${1:-}" = "--profile" ] && [ -n "${2:-}" ]; then profiles=(--profile "$2"); fi
     compose ${profiles[@]+"${profiles[@]}"} up -d --build --remove-orphans

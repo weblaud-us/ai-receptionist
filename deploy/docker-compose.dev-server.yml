@@ -118,8 +118,10 @@ services:
         VITE_DASHBOARD_SIGNUP_URL: https://${APP_DOMAIN}/signup
         VITE_DASHBOARD_LOGIN_URL: https://${APP_DOMAIN}/login
         VITE_API_URL: https://${API_DOMAIN}
+        # "Talk to Ava": on unless dev-server.env says VITE_WEB_DEMO=false. dev-server.sh fills the client
+        # id from the backend .env (GOOGLE_SIGNIN_CLIENT_ID) when dev-server.env leaves it empty.
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
-        VITE_WEB_DEMO: ${VITE_WEB_DEMO:-false}
+        VITE_WEB_DEMO: ${VITE_WEB_DEMO:-true}
     image: receptionist-dev-landing
     environment:
       API_ORIGIN: https://${API_DOMAIN}
