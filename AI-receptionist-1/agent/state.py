@@ -54,6 +54,8 @@ class CallState:
     tool_running: bool = False                # a tool is running: its own "one moment" filler may speak (fillers.py)
     sounds: dict[str, int] = field(default_factory=dict)        # {"pause": 2, "backchannel": 5} (agent/humanize.py)
     ai_asked: int = 0                         # times the caller asked whether they're talking to an AI
+    keypad: Any = field(default=None, repr=False)   # phone calls: agent/keypad.Keypad, fed by DtmfWatcher
+    keypad_entries: int = 0                   # numbers the caller typed on the keypad (keypad_entry tool)
     # The machine was too busy to send audio on time (agent/health.py). starved = the process barely ran
     # (an overloaded host), as opposed to slow code of our own.
     audio_stalls: int = 0

@@ -11,6 +11,7 @@ The receptionist Agent (Roadmap Tasks 1.5–1.7).
 - A turn that is only "so…" / "um…" gets no reply: the caller is still finding their words.
 - Silence: "are you still there?", then a polite goodbye if the line stays quiet.
 - Time limit: the practice's max_call_minutes, with a wrap-up a minute before (CallTimeLimit).
+- Keypad: on phone calls the caller can type a number or date of birth (agent/keypad.py, keypad_entry).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from livekit.agents import llm as lk_llm
 from agent import greeting
 from agent import transfer as warm
 from agent.fillers import speaks_english
+from agent.keypad import Keypad, keypad_tool
 from agent.prompt import build_voice_prompt
 from agent.session_factory import build_stt, build_tts, spoken_voice, turn_handling
 from agent.speech import HesitationLimiter, clean_stream, honesty_counter, pronouncer
@@ -153,7 +155,10 @@ class ReceptionistAgent(Agent):
             extra.update(stt=build_stt(p, vad, language=self.language),
                          tts=build_tts(p, language=self.language),
                          turn_handling=turn_handling(p, getattr(state, "channel", "phone"), language=self.language))
-        super().__init__(instructions=self._prompt(), tools=shared_tools(state.profile), **extra)
+        tools = shared_tools(state.profile)
+        if getattr(state, "channel", "phone") == "phone":
+            tools = [*tools, keypad_tool(state)]          # browser calls have no keypad
+        super().__init__(instructions=self._prompt(), tools=tools, **extra)
         self.resumed = resumed
         self.history_task: Optional[asyncio.Future[Any]] = None   # caller lookup, started by the worker
         self._waited_for_history = resumed                        # a resumed call already has its history
@@ -480,12 +485,16 @@ class DtmfWatcher:
         self.session = session
         self.state = state
         self._handled = False
+        state.keypad = Keypad()                   # keypad_entry: while it's open, every key is a digit
 
         @room.on("sip_dtmf_received")
         def _on_dtmf(ev: Any) -> None:
             self.on_digit(getattr(ev, "digit", "") or "")
 
     def on_digit(self, digit: str) -> bool:
+        keypad = getattr(self.state, "keypad", None)
+        if keypad is not None and keypad.on_key(digit):   # typing a number: a 0 is a digit, not "a person"
+            return False
         if not wants_person(digit) or self._handled or self.state.transfer == "ok":
             return False
         self._handled = True                  # one press is enough; repeated presses don't stack replies
@@ -517,6 +526,9 @@ class SilenceWatcher:
 
     async def _handle(self) -> None:
         if self.state.transfer == "ok":   # a person has the call now; the assistant is muted on purpose
+            return
+        keypad = getattr(self.state, "keypad", None)
+        if keypad is not None and keypad.active:   # quiet because they're typing a number
             return
         with contextlib.suppress(asyncio.CancelledError):
             handle = self.session.generate_reply(
