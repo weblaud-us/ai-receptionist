@@ -22,6 +22,9 @@ GET    /platform/phone-numbers           the routing table
 POST   /platform/phone-numbers           assign a number to a business
 DELETE /platform/phone-numbers/{e164}    release a number
 POST   /platform/users                   create a platform admin
+GET    /platform/settings                product settings for this environment (admin / .env / default)
+PATCH  /platform/settings                change them (legal ones need confirm_legal + a reason)
+GET    /platform/settings/history        who changed what, when and why
 """
 
 from __future__ import annotations
@@ -521,3 +524,46 @@ async def release_number(e164: str, request: Request, admin: Principal = Depends
 async def create_platform_admin(body: CreateAdminBody, admin: Principal = Depends(require_platform_admin)):
     doc = await auth_service.create_user(email=body.email, password=body.password, name=body.name, platform_admin=True)
     return {"id": doc["_id"], "email": doc["email"]}
+
+
+# ── Platform settings (core/platform_settings.py): product settings managed here instead of .env ──
+
+class SettingsChangeBody(BaseModel):
+    changes: Dict[str, Any] = Field(min_length=1, max_length=200)    # KEY: value, or null = back to .env
+    rev: int = Field(ge=0)
+    reason: str = Field(default="", max_length=500)
+    confirm_legal: bool = False
+
+
+@platform_router.get("/settings")
+async def get_platform_settings(admin: Principal = Depends(require_platform_admin)):
+    """Every setting editable here, for this environment: its value, where it comes from (admin / .env / default)
+    and its limits; plus which secrets are set in .env (never their values)."""
+    from core import platform_settings as ps
+
+    await ps.refresh(0)
+    return to_jsonable(ps.view())
+
+
+@platform_router.patch("/settings")
+async def patch_platform_settings(body: SettingsChangeBody, request: Request,
+                                  admin: Principal = Depends(require_platform_admin)):
+    from core import platform_settings as ps
+
+    try:
+        view = await ps.save(get_db(), body.changes, rev=body.rev, by=f"platform:{admin.user_id}",
+                             by_email=admin.email, reason=body.reason, confirm_legal=body.confirm_legal,
+                             ip=request.client.host if request.client else "")
+    except ps.Conflict as e:
+        raise HTTPException(409, str(e))
+    except ps.SettingsError as e:
+        raise HTTPException(422, str(e)[:1000])
+    return to_jsonable(view)
+
+
+@platform_router.get("/settings/history")
+async def platform_settings_history(key: Optional[str] = Query(default=None, max_length=80),
+                                    admin: Principal = Depends(require_platform_admin)):
+    from core import platform_settings as ps
+
+    return {"history": to_jsonable(await ps.history(get_db(), key))}

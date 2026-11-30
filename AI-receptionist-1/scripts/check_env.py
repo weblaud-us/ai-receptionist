@@ -157,6 +157,29 @@ async def check_mongo() -> Result:
         client.close()
 
 
+async def check_admin_settings() -> Result:
+    """Product settings saved in the platform admin win over .env: apply them, so the checks below see what calls
+    will use (core/platform_settings.py)."""
+    if not settings.MONGODB_URI:
+        return "WARN", "no database, so settings saved in the platform admin weren't read"
+    from motor.motor_asyncio import AsyncIOMotorClient
+
+    from core import platform_settings
+
+    client: AsyncIOMotorClient = AsyncIOMotorClient(settings.MONGODB_URI, serverSelectionTimeoutMS=6000)
+    try:
+        await platform_settings.refresh(0, db=client[settings.MONGODB_DB_NAME])
+    finally:
+        client.close()
+    saved = platform_settings._state["values"]
+    in_env = platform_settings.from_env()
+    if not saved:
+        hint = (f"; {len(in_env)} product setting(s) still come from .env: "
+                "uv run python -m scripts.import_env_settings") if in_env else ""
+        return "OK", f"none saved for {settings.APP_ENV}{hint}"
+    return "OK", f"{len(saved)} saved for {settings.APP_ENV} (they win over .env; checked below)"
+
+
 async def check_livekit() -> Result:
     for name in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"):
         if (m := _missing(name)):
@@ -347,6 +370,7 @@ async def main() -> None:
         checks: list[tuple[str, Awaitable[Result] | Callable[[], Result]]] = [
             ("SECRET_KEY", check_secret_key),
             ("MongoDB", check_mongo()),
+            ("Admin", check_admin_settings()),
             ("OpenAI", check_openai(c)),
             ("Deepgram", check_deepgram(c)),
             ("ElevenLabs", check_elevenlabs(c)),

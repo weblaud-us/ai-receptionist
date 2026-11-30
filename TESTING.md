@@ -21,6 +21,7 @@ steps for each feature area live in [docs/](docs/) and are linked below.
 | Frontend checks | `npm ci && npm run lint && npm run typecheck:shared && npm run build` | Node 22 | free |
 | Conversation evals | `RUN_EVALS=1 uv run pytest tests/evals` | a real OpenAI key | a few cents |
 | Settings check | `uv run python -m scripts.check_env` | a filled-in `.env` | free (read-only pings) |
+| Move product settings from `.env` to the admin | `uv run python -m scripts.import_env_settings` (dry run; `--apply` saves) | the database | free |
 | Whole product, local | `make dev` (or `npm run stack`) | Docker, `.env` | free |
 | Test phone call | see [docs/TELEPHONY_TESTING.md](docs/TELEPHONY_TESTING.md) | LiveKit dev project, Linphone | free in development |
 | Latency report | `uv run python -m scripts.latency_report --channel phone` | calls in the database | free |

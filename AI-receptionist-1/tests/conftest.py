@@ -139,9 +139,10 @@ def db_clock(monkeypatch):
 @pytest.fixture(autouse=True)
 def _fresh_shared_state():
     """Rate limits, dedupe and the metrics cache live in process memory in tests: start each test clean."""
-    from core import dedupe, metrics, ratelimit, resilience
+    from core import dedupe, metrics, platform_settings, ratelimit, resilience
     from core.services import pms_cache
 
+    platform_settings.reset_for_tests()
     ratelimit.memory.reset()
     resilience.reset()
     dedupe.reset()

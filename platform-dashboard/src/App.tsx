@@ -17,6 +17,7 @@ const Pilots = lazy(() => import('@/pages/Pilots'))
 const Reviews = lazy(() => import('@/pages/Reviews'))
 const Compliance = lazy(() => import('@/pages/Compliance'))
 const Legal = lazy(() => import('@/pages/Legal'))
+const Settings = lazy(() => import('@/pages/Settings'))
 const Numbers = lazy(() => import('@/pages/Numbers'))
 const DemoLeads = lazy(() => import('@/pages/DemoLeads'))
 const Account = lazy(() => import('@/pages/Account'))
@@ -62,6 +63,7 @@ export default function App() {
           <Route path="reviews" element={<Reviews />} />
           <Route path="compliance" element={<Compliance />} />
           <Route path="legal" element={<Legal />} />
+          <Route path="settings" element={<Settings />} />
           <Route path="numbers" element={<Numbers />} />
           <Route path="account" element={<Account />} />
           <Route path="help" element={<Help />} />

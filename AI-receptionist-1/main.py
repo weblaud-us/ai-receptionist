@@ -90,6 +90,10 @@ async def lifespan(app: FastAPI):
     logger.info("LaudLine starting (env=%s)", settings.APP_ENV)
 
     await connect_db()
+    # Settings saved in the platform admin (core/platform_settings.py): now, then every 30 s.
+    from core import platform_settings
+    await platform_settings.refresh(0)
+    settings_refresher = asyncio.create_task(platform_settings.run_refresher(), name="platform-settings")
     # Legal documents: first texts for any that don't exist yet (Platform → Legal documents edits them).
     try:
         from core.compliance import legal_docs
@@ -137,6 +141,7 @@ async def lifespan(app: FastAPI):
         await asyncio.wait_for(drain_notifications(), timeout=10)
     except asyncio.TimeoutError:
         logger.warning("Some notifications were still sending at shutdown")
+    settings_refresher.cancel()
     await dialer_loop.stop()
     await learning_loop.stop()
     await tenant_jobs.stop()

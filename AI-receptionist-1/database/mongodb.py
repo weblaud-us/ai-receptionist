@@ -312,6 +312,10 @@ async def _create_tenant_indexes(db: AsyncIOMotorDatabase):
         IndexModel([("tenant_id", ASCENDING), ("status", ASCENDING), ("next_at", ASCENDING)]),
         IndexModel([("tenant_id", ASCENDING), ("created_at", DESCENDING)]),
     ])
+    await db.platform_settings_history.create_indexes([     # core/platform_settings.py
+        IndexModel([("env", ASCENDING), ("at", DESCENDING)]),
+        IndexModel([("env", ASCENDING), ("key", ASCENDING), ("at", DESCENDING)]),
+    ])
     await db.appointments.create_indexes([
         IndexModel([("tenant_id", ASCENDING), ("start", ASCENDING)]),
         IndexModel([("tenant_id", ASCENDING), ("resource_id", ASCENDING), ("start", ASCENDING)]),

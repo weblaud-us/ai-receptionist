@@ -1,6 +1,6 @@
 import { Suspense, useState, type ComponentType } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { AudioLines, Building2, ChartNoAxesCombined, ClipboardCheck, ExternalLink, FileText, Hash, Loader2, Menu, MessageSquareText, Moon, PhoneOutgoing, Rocket, Scale, Sun } from 'lucide-react'
+import { AudioLines, Building2, ChartNoAxesCombined, ClipboardCheck, ExternalLink, FileText, Hash, Loader2, Menu, MessageSquareText, Moon, PhoneOutgoing, Rocket, Scale, SlidersHorizontal, Sun } from 'lucide-react'
 import { LaudlineLogo } from '@receptionist/shared/components/laudline-logo'
 import { AccountMenu } from '@receptionist/shared/components/account-menu'
 import { ErrorBoundary } from '@receptionist/shared/components/error-boundary'
@@ -39,6 +39,7 @@ const NAV: NavItem[] = [
   { to: '/reviews', label: 'Transcript review', icon: ClipboardCheck },
   { to: '/compliance', label: 'Compliance', icon: Scale },
   { to: '/legal', label: 'Legal documents', icon: FileText },
+  { to: '/settings', label: 'Settings', icon: SlidersHorizontal },
 ]
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {

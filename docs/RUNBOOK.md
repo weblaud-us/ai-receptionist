@@ -98,6 +98,21 @@ time and the number they called from; search Calls for that time. No record at a
 never reached the worker (number/trunk/LiveKit). A record with outcome `busy`, `unassigned`, or a
 duration under 10 s tells you which part failed. Open the transcript.
 
+## Change a setting without a deploy
+
+Product settings (voice and AI tuning, sales dialer, signup and billing, site and reports, compliance lists) live in
+the platform admin → **Settings**, per environment (`APP_ENV`). A value saved there wins over `.env`; **Reset** goes
+back to the `.env` value. API keys, passwords and infrastructure stay in `.env`, and the page only says whether each
+key is set.
+
+- Calls pick a change up from the next call; the API within 30 s; the jobs worker on its next job. Without Redis, the
+  dialer master switch needs an API restart.
+- A save is checked like the config at boot: a value out of range, or one production would refuse, is not saved.
+- Compliance settings need a written reason. **History** shows every change: who, when, old → new, and why.
+- Moving an existing server: `uv run python -m scripts.import_env_settings` (a dry run), then `--apply`. It prints the
+  `.env` lines that can then be deleted. Run it on each server: local and live share one database but not settings.
+- `uv run python -m scripts.check_env` applies the saved settings before checking voices and turn-taking.
+
 ## A deploy went bad
 
 *Notice:* `Api5xxRate`, `ApiDown`, deploy job red, Sentry spike tagged with the new release.

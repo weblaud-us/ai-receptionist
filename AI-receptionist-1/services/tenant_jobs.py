@@ -396,6 +396,9 @@ async def maybe_send_pilot_report(t: TenantConfig, now: datetime) -> bool:
 # ── runner ───────────────────────────────────────────────────────────────────
 
 async def run_once(now: Optional[datetime] = None) -> Dict[str, int]:
+    from core import platform_settings
+
+    await platform_settings.refresh()             # settings saved in the platform admin (API-process mode)
     now = now or utcnow()
     stats = {"tenants": 0, "synced": 0, "reminders": 0, "digests": 0, "purged": 0, "recordings_deleted": 0,
              "monthly_reports": 0, "pilot_reports": 0, "pms_synced": 0, "leads_purged": 0, "chats_purged": 0, "weekly_reports": 0,

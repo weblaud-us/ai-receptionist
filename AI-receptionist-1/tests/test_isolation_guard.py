@@ -52,6 +52,8 @@ PLATFORM = {
     "web_demo_leads",
     # The platform's own legal documents (Terms, Privacy…) and every published version of them
     "legal_documents", "legal_document_versions",
+    # Product settings managed in the platform admin, per APP_ENV, and their change history
+    "platform_settings", "platform_settings_history",
 }
 # Module constants that name platform collections in `db[...]` access.
 PLATFORM_CONSTANTS = {"EVENTS", "optout.EVENTS", "REVIEWS", "CASES", "reviews.REVIEWS", "reviews.CASES",
@@ -62,7 +64,8 @@ PLATFORM_CONSTANTS = {"EVENTS", "optout.EVENTS", "REVIEWS", "CASES", "reviews.RE
                       "DEALS", "VIEWS", "FIELDS", "crm.DEALS", "crm.VIEWS", "crm.FIELDS", "CACHE", "STATE", "SIMULATIONS",
                       "simulate.SIMULATIONS", "offer_ai.META", "DIGEST_META",
                       "PLAYBOOKS", "LEARNING", "EXPERIMENTS", "pb.PLAYBOOKS", "pb.LEARNING", "learning.EXPERIMENTS",
-                      "timing.STATS", "bandit.STATS", "STATS", "LEARNING_META", "offer_ai.LEARNING_META", "meta"}
+                      "timing.STATS", "bandit.STATS", "STATS", "LEARNING_META", "offer_ai.LEARNING_META", "meta",
+                      "COLLECTION", "HISTORY"}
 
 OPS = (r"find|find_one|insert_one|insert_many|update_one|update_many|delete_one|delete_many|count_documents|"
        r"aggregate|distinct|find_one_and_update|replace_one|bulk_write|estimated_document_count")

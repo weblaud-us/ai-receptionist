@@ -93,6 +93,9 @@ def job(name: str, *, max_tries: int = 1) -> Callable[[JobFn], JobFn]:
     def decorate(fn: JobFn) -> JobFn:
         @functools.wraps(fn)
         async def run(ctx: Dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+            from core import platform_settings
+
+            await platform_settings.refresh()         # settings saved in the platform admin (at most every 30 s)
             try:
                 return await fn(ctx, *args, **kwargs)
             except Retry:
