@@ -8,6 +8,10 @@ The receptionist Agent (Roadmap Tasks 1.5–1.7).
   business tools come from core.tools.registry via agent/tools.py.
 - Languages (owner, 2026-11-30): switch_language hands the call to a ReceptionistAgent in that language,
   with its own speech-to-text, voice and turn detection (core/languages.py); "English" switches back.
+- Hearing the language (2026-12-02): for the first turns a copy of the caller's speech goes to
+  agent/language_spot.py in the background; on a clear non-English result `offer_language` hands the call
+  to that language's agent, which first asks whether to carry on in it, and reads the answer with the same
+  model (so "No, English please" is understood too).
 - A turn that is only "so…" / "um…" gets no reply: the caller is still finding their words.
 - Silence: "are you still there?", then a polite goodbye if the line stays quiet.
 - Time limit: the practice's max_call_minutes, with a wrap-up a minute before (CallTimeLimit).
@@ -26,7 +30,7 @@ from livekit import api, rtc
 from livekit.agents import Agent, ModelSettings, RunContext, StopResponse, function_tool, get_job_context
 from livekit.agents import llm as lk_llm
 
-from agent import greeting
+from agent import greeting, language_spot
 from agent import transfer as warm
 from agent.fillers import speaks_english
 from agent.keypad import Keypad, keypad_tool
@@ -78,6 +82,19 @@ def _switch_prompt(lang: languages.Language) -> str:
             "and people's names as they are, and say dates, times and prices clearly. All the rules above still "
             "apply in this language: in particular, never name a medicine, a dose or a diagnosis; say the dentist "
             "will advise them. If they want English again, call switch_language with English.")
+
+
+VERIFY_WAIT_S = 4.0     # the reply to "carry on in Bengali?" waits this long for the language check's words
+
+
+def offer_instructions(lang: Optional[languages.Language]) -> str:
+    """What the agent says first after the call was handed to the language it heard."""
+    name = lang.name if lang else "their language"
+    native = f" ({lang.native})" if lang else ""
+    return (f"The caller seems to be speaking {name}{native}; their words are in the conversation. In {name}, "
+            f"in one short sentence, ask whether they would like to carry on in {name}. If they say yes, carry "
+            f"on helping in {name} from where you were. If they'd rather speak English, or they answer in English, "
+            "call switch_language with English. Don't greet them again.")
 
 
 def _messages(chat_ctx: Any) -> list[Any]:
@@ -144,7 +161,7 @@ class ReceptionistAgent(Agent):
     it takes over a call already under way (switch_language), so it doesn't greet again."""
 
     def __init__(self, state: CallState, *, language: str = "", chat_ctx: Optional[lk_llm.ChatContext] = None,
-                 resumed: bool = False, vad: Any = None) -> None:
+                 resumed: bool = False, vad: Any = None, offer: bool = False) -> None:
         self.state = state
         self.language = "" if languages.is_english(language) else language
         extra: dict[str, Any] = {}
@@ -160,6 +177,7 @@ class ReceptionistAgent(Agent):
             tools = [*tools, keypad_tool(state)]          # browser calls have no keypad
         super().__init__(instructions=self._prompt(), tools=tools, **extra)
         self.resumed = resumed
+        self.offer = offer            # handed over because the caller was heard speaking this language: ask first
         self.history_task: Optional[asyncio.Future[Any]] = None   # caller lookup, started by the worker
         self._waited_for_history = resumed                        # a resumed call already has its history
         self._say_as = pronouncer(state.profile.tenant.agent.pronunciations)   # "say it like this"
@@ -175,6 +193,9 @@ class ReceptionistAgent(Agent):
     # ── Greeting ────────────────────────────────────────────────────────
 
     async def on_enter(self) -> None:
+        if self.resumed and self.offer:           # heard, not asked for: check before carrying on in it
+            self.session.generate_reply(instructions=offer_instructions(languages.find(self.language)))
+            return
         if self.resumed:                          # switch_language: carry on in the new language, no greeting
             name = languages.display_name(self.language or "en")
             self.session.generate_reply(instructions=(
@@ -223,6 +244,7 @@ class ReceptionistAgent(Agent):
         new instructions go into that copy too."""
         self._user_turns += 1
         self._cancel_nudge()
+        await self._check_language(new_message)
         if speaks_english(self.state) and is_filler_only(new_message.text_content or ""):
             turn = self._user_turns
             with contextlib.suppress(RuntimeError):
@@ -242,6 +264,86 @@ class ReceptionistAgent(Agent):
             from livekit.agents.voice.generation import update_instructions
 
             update_instructions(turn_ctx, instructions=self.instructions, add_if_missing=True)
+
+    # ── Hearing the caller's language ───────────────────────────────────
+
+    def stt_node(self, audio: AsyncIterable[rtc.AudioFrame], model_settings: ModelSettings) -> Any:
+        spotter = self.state.spotter
+        if spotter is None or not spotter.listening:
+            return Agent.default.stt_node(self, audio, model_settings)
+        return Agent.default.stt_node(self, self._copy_caller_audio(audio, spotter), model_settings)
+
+    async def _copy_caller_audio(self, audio: AsyncIterable[rtc.AudioFrame], spotter: Any) -> AsyncIterable[rtc.AudioFrame]:
+        """The frames go on to speech-to-text unchanged; while the spotter listens it gets a copy of those
+        that are the caller's (not while the agent itself is talking, unless the caller talks over it)."""
+        async for frame in audio:
+            if spotter.listening:
+                try:
+                    session = self.session
+                    if (getattr(session, "agent_state", "") != "speaking"
+                            or getattr(session, "user_state", "") == "speaking"):
+                        spotter.feed(frame)
+                except Exception:       # noqa: BLE001 — a copy must never cost the caller their words
+                    logger.debug("Language spotter: frame skipped", exc_info=True)
+            yield frame
+
+    async def _check_language(self, new_message: lk_llm.ChatMessage) -> None:
+        """Send this turn's audio to the language check. In the turn after we asked "carry on in Bengali?",
+        wait for it and use its words: speech-to-text may be listening in the wrong language."""
+        spotter = self.state.spotter
+        if spotter is None or not spotter.listening:
+            return
+        verifying = spotter.mode == "verify"
+        task = spotter.end_turn()
+        if task is None:
+            return
+        if not verifying:
+            task.add_done_callback(lambda t, m=new_message: self._on_heard(t, m))
+            return
+        with contextlib.suppress(Exception):
+            heard = await asyncio.wait_for(asyncio.shield(task), VERIFY_WAIT_S)
+            if heard is not None and heard.text:
+                logger.info("Call %s: reply to the language question read as %s", self.state.call_id, heard.language)
+                new_message.content = [heard.text]
+
+    def _on_heard(self, task: "asyncio.Future[Any]", message: lk_llm.ChatMessage) -> None:
+        if task.cancelled() or task.exception() is not None:
+            return
+        heard = task.result()
+        lang = language_spot.decide(heard)
+        if lang is None:
+            return
+        try:
+            self.offer_language(lang, heard.text, message)
+        except Exception:               # noqa: BLE001 — the call carries on in English
+            logger.warning("Call %s: couldn't offer %s", self.state.call_id, lang.code, exc_info=True)
+
+    def offer_language(self, lang: languages.Language, said: str, message: Optional[lk_llm.ChatMessage] = None,
+                       *, session: Any = None) -> Optional["ReceptionistAgent"]:
+        """The caller was heard speaking `lang`: hand the call to that language's agent, which asks before
+        carrying on. What they said goes into the conversation in their words, in place of the English
+        speech-to-text's guess. None = nothing done (already switched or offered, a tool is running…)."""
+        state, spotter = self.state, self.state.spotter
+        if spotter is None or spotter.offered or state.language or state.tool_running:
+            return None
+        session = session or self.session
+        if getattr(session, "current_agent", self) is not self:
+            return None
+        chat_ctx = self.chat_ctx.copy(exclude_instructions=True)
+        if message is not None and said:
+            for item in chat_ctx.items:
+                if isinstance(item, lk_llm.ChatMessage) and item.id == message.id:
+                    item.content = [said]
+        agent = self.switch_to(lang.name, vad=getattr(session, "vad", None), chat_ctx=chat_ctx, offer=True)
+        if not isinstance(agent, ReceptionistAgent):
+            return None
+        spotter.offer(lang.code)
+        state.language_spotted = lang.code
+        logger.info("Call %s: caller heard speaking %s, asking in it", state.call_id, lang.code)
+        with contextlib.suppress(Exception):
+            session.interrupt()
+        session.update_agent(agent)
+        return agent
 
     # ── Speech clean-up ─────────────────────────────────────────────────
 
@@ -279,9 +381,12 @@ class ReceptionistAgent(Agent):
         Args:
             language: The language's English name, e.g. "Bengali", "Mandarin", "Arabic", "Vietnamese", "English".
         """
+        if self.state.spotter is not None:
+            self.state.spotter.stop()           # the caller chose: no more listening in
         return self.switch_to(language, vad=getattr(context.session, "vad", None))
 
-    def switch_to(self, language: str, *, vad: Any = None) -> Any:
+    def switch_to(self, language: str, *, vad: Any = None, chat_ctx: Optional[lk_llm.ChatContext] = None,
+                  offer: bool = False) -> Any:
         """The new agent to hand the call to, or what to tell the model when there's no switch (framework-free)."""
         wanted = " ".join(str(language or "").split())[:40] or "that language"
         if not settings.VOICE_LANGUAGE_SWITCH:
@@ -296,8 +401,9 @@ class ReceptionistAgent(Agent):
         if lang.code == current or (languages.is_english(lang.code) and languages.is_english(current)):
             return f"The call is already in {lang.name}. Carry on in {lang.name}."
         try:
-            agent = ReceptionistAgent(self.state, language=lang.code, chat_ctx=self.chat_ctx.copy(exclude_instructions=True),
-                                      resumed=True, vad=vad)
+            agent = ReceptionistAgent(self.state, language=lang.code,
+                                      chat_ctx=chat_ctx or self.chat_ctx.copy(exclude_instructions=True),
+                                      resumed=True, vad=vad, offer=offer)
         except Exception:
             logger.warning("Call %s: couldn't switch to %s", self.state.call_id, lang.code, exc_info=True)
             return (f"Your voice can't speak {lang.name} right now. Say so kindly in simple English and offer to take "

@@ -1,0 +1,79 @@
+{
+  "id": "seed_dental_language_hindi_first_words",
+  "title": "Caller's first words are Hindi: switch to Hindi, don't answer in English",
+  "vertical": "dental",
+  "tenant": {
+    "name": "Wimpole Dental Rooms",
+    "vertical": "dental",
+    "timezone": "Europe/London",
+    "country": "GB",
+    "currency": "GBP",
+    "description": "",
+    "hours": [
+      {
+        "dow": 0,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 1,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 2,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 3,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 4,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 5,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 6,
+        "open": "08:00",
+        "close": "18:00"
+      }
+    ],
+    "agent": {
+      "name": "Aria",
+      "tone": "professional",
+      "voice_provider": "elevenlabs",
+      "stt_language": "multi",
+      "language": "en-AU"
+    },
+    "services": [
+      {
+        "name": "Check-up and clean",
+        "duration_min": 45,
+        "category": "routine"
+      },
+      {
+        "name": "Emergency appointment",
+        "duration_min": 30,
+        "category": "emergency"
+      }
+    ],
+    "knowledge": []
+  },
+  "caller_turns": [
+    "नमस्ते, मुझे अपने दांतों की सफाई के लिए अपॉइंटमेंट चाहिए। क्या इस हफ्ते कोई समय है?"
+  ],
+  "expect": {
+    "intent": "Carries on in Hindi (switches the call to Hindi rather than replying in English) and helps book a cleaning this week.",
+    "must_call": [
+      "switch_language"
+    ]
+  }
+}

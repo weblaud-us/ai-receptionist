@@ -107,16 +107,26 @@ For each practice:
 Today every call starts on Deepgram Flux, which only understands English. A caller who speaks Bangla or
 Hindi gets written down as wrong English words, so the agent can't tell, until they ask in English.
 
-- [ ] For the caller's first few turns, send their audio (in the background, beside Flux) to a speech model
-      that returns the language as well as the words (e.g. OpenAI `whisper-1`, verbose output ⚠ verify)
-- [ ] Only act on a clear result in a language the call can switch to (`core/languages.py`); never on
-      accented English (Bangladeshi- and Indian-accented English must stay English)
-- [ ] The agent **asks in that language** first ("আপনি কি বাংলায় কথা বলতে চান?"); on yes it switches
-      (`switch_language`), on no it carries on in English
-- [ ] After the switch, what the caller already said (transcribed in their language) goes to the agent, so
-      they don't have to repeat it
-- [ ] No extra delay for English callers (measured with `scripts/latency_report.py`)
-- [ ] Tests, plus eval cases: Bangla first words, Hindi first words, accented English (no switch)
+- [x] For the caller's first 3 turns a copy of their speech goes to OpenAI `whisper-1` (verbose output names
+      the language), in the background beside Flux (`agent/language_spot.py`; Deepgram's own detection
+      has no Bengali, Tamil, Urdu, Punjabi or Arabic)
+- [x] Only a clear result counts: a language the call can switch to, ≥ 0.8 s of speech, a confident
+      transcript, and text in the language's own script (Latin-letter "Hindi" = accented English, ignored);
+      two English turns stop the listening
+- [x] The agent **asks in that language** first: the call moves to that language's speech-to-text and
+      voice, asks "carry on in Bengali?", and reads the reply with whisper too (so "No, English please" is
+      understood); on no it switches back to English
+- [x] What the caller already said goes into the conversation in their words, in place of Flux's guess
+- [x] Prompt fix found by the evals: the agent used to answer Bangla/Hindi/Arabic words in English ("which
+      language would you like?"); it now switches straight away when the words are in a language it speaks,
+      asks only when English speech-to-text produced nonsense, and keeps accented English in English
+- [x] No extra delay for English callers by design (the check never blocks a reply)
+- [ ] 🧑 Measure it after deploying: `scripts/latency_report.py` before/after (reply times must not move)
+- [x] Tests (`tests/test_language_spot.py`, `tests/test_agent_livekit.py`), plus eval cases: Bangla first
+      words, Hindi first words, South Asian English (no switch)
+- [ ] 🧑 Update the live **Sub-processors** page (platform legal editor): OpenAI now also receives call audio
+      (the caller's first turns, US). The repo copy `docs/legal/SUBPROCESSORS.md` is updated. Switch off
+      with `VOICE_LANGUAGE_DETECT=false` if you'd rather not
 - [ ] 🧑 Live check: call and speak Bangla, then Hindi, then accented English
 
 ## Phase 5 — Spanish as a practice's main language, then the Spanish client 🤖 → 🧑

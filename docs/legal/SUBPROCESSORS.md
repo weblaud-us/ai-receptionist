@@ -15,7 +15,7 @@ hosting providers you actually use, the regions, and the transfer mechanism you 
 | Twilio Inc. | Phone numbers, call routing (SIP), SMS | Phone numbers, call audio in transit, SMS content | United States | Always | [DPF / SCCs] |
 | LiveKit, Inc. | Real-time call media and SIP bridging | Call audio in transit, call metadata | US / EU (by region) | Always | [DPF / SCCs] |
 | Deepgram, Inc. | Speech-to-text (opted out of model improvement on every request) | Caller audio | United States | Always | [SCCs] |
-| OpenAI, L.L.C. | Language model; call summaries (`store` off; Zero Data Retention only where approved) | Transcripts, business information | United States | Always | [DPF / SCCs] |
+| OpenAI, L.L.C. | Language model; call summaries (`store` off; Zero Data Retention only where approved); speech-to-text of the caller's first few turns to recognise their language, and as a fallback when the main speech-to-text fails | Transcripts, call audio (first turns; fallback), business information | United States | Always | [DPF / SCCs] |
 | Anthropic, PBC | Fallback language model | Transcripts, business information | United States | If the primary model fails | [SCCs] |
 | ElevenLabs Inc. | Text-to-speech | Assistant replies (text) | United States | When the business picks an ElevenLabs voice | [SCCs] |
 | Cartesia AI, Inc. | Text-to-speech | Assistant replies (text) | United States | By default (the platform's main voice), unless the business picks another | [SCCs] |

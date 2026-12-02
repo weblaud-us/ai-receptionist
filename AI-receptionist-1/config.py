@@ -225,6 +225,11 @@ class Settings(BaseSettings):
     # A caller who asks for another language (or can't use English) gets it for the rest of the call:
     # speech-to-text and voice switch to it (agent/language.py). false = English only, take a message.
     VOICE_LANGUAGE_SWITCH:      bool = Field(default=True)
+    # Recognise a caller who isn't speaking English (agent/language_spot.py): their first few turns also go to
+    # a model that names the language (needs OPENAI_API_KEY), and on a clear result the agent asks in it.
+    VOICE_LANGUAGE_DETECT:      bool = Field(default=True)
+    VOICE_LANGUAGE_DETECT_TURNS: int = Field(default=3, ge=1, le=6)
+    VOICE_LANGUAGE_DETECT_MODEL: str = Field(default="whisper-1")   # must return the language (verbose_json)
     # Voice (TTS). VOICE_TTS_PROVIDER is tried first, then VOICE_TTS_FALLBACKS in order; a provider
     # without a key / URL is skipped. Names: elevenlabs | cartesia | deepgram | kokoro | openai.
     # Deepgram Aura (same key as the STT) is the platform's voice; Cartesia Sonic-3 is the fallback, and the

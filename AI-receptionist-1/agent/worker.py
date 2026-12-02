@@ -50,6 +50,7 @@ from livekit.agents.worker import ServerEnvOption  # noqa: E402
 from livekit.plugins import silero  # noqa: E402
 
 from agent import humanize, voice_health  # noqa: E402
+from agent import language_spot  # noqa: E402
 from agent.db import ensure_db  # noqa: E402
 from agent.health import attach_provider_health, attach_stall_counter, install_output_buffer  # noqa: E402
 from agent.persistence import CallRecorder, load_contact, record_contact_call  # noqa: E402
@@ -63,7 +64,7 @@ from agent.state import CallState  # noqa: E402
 from agent.telemetry import attach_telemetry  # noqa: E402
 from agent.turn_tuning import attach_turn_tuning  # noqa: E402
 from agent import web_demo as web_demo_calls  # noqa: E402
-from core import concurrency  # noqa: E402
+from core import concurrency, languages  # noqa: E402
 from core.billing.usage import gate as billing_gate  # noqa: E402
 from core.phone import mask_phone  # noqa: E402
 from core.services import confirmation_calls  # noqa: E402
@@ -99,7 +100,8 @@ def _preload_call_modules() -> None:
     # and the end-of-call recovery code.
     names = ["numpy", "livekit.agents.voice.background_audio", "agent.humanize", "core.languages",
              "livekit.agents.voice.generation", "livekit.plugins.deepgram", "livekit.plugins.cartesia",
-             "redis.asyncio.connection", "sentry_sdk.tracing_utils", "core.dedupe", "core.services.recovery"]
+             "redis.asyncio.connection", "sentry_sdk.tracing_utils", "core.dedupe", "core.services.recovery",
+             "agent.language_spot", "wave"]
     if settings.VOICE_NOISE_CANCELLATION:
         names.append("livekit.plugins.noise_cancellation")
     if settings.ANTHROPIC_API_KEY:
@@ -178,7 +180,7 @@ async def _resolve(caller: dict[str, Any]) -> Optional[VoiceProfile]:
 
 
 def _call_state(ctx: JobContext, caller: dict[str, Any], profile: VoiceProfile) -> CallState:
-    return CallState(
+    state = CallState(
         call_id=ctx.room.name,
         profile=profile,
         channel="phone" if caller["is_sip"] else "browser",
@@ -189,6 +191,10 @@ def _call_state(ctx: JobContext, caller: dict[str, Any], profile: VoiceProfile) 
         # Only on a demo practice: a lead id is never attached to a real practice's call.
         web_demo_lead_id=caller.get("web_demo_lead") if is_demo_tenant(profile.business_id) else None,
     )
+    # An English-speaking practice listens in for another language for the caller's first turns.
+    if language_spot.enabled() and languages.is_english(state.speaking_language):
+        state.spotter = language_spot.LanguageSpotter()
+    return state
 
 
 async def _load_history(agent: ReceptionistAgent, state: CallState) -> None:

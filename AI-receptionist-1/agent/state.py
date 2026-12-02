@@ -68,6 +68,10 @@ class CallState:
     # The language the call is in now: "" = the practice's own; otherwise the code it switched to (core/languages.py).
     language: str = ""
     languages: list[str] = field(default_factory=list)     # every language used, in order (call document)
+    # Recognising a non-English caller (agent/language_spot.py): the LanguageSpotter while it listens in, and
+    # the language it heard and offered ("bn"), if any.
+    spotter: Any = field(default=None, repr=False)
+    language_spotted: str = ""
 
     @property
     def tenant_id(self) -> str:

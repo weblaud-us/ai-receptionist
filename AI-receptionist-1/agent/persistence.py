@@ -109,6 +109,7 @@ def call_document(state: CallState, *, final: bool) -> dict[str, Any]:
         "audio_stall_details": state.audio_stall_details,   # where the loop was stuck (agent/health.py)
         "false_interruptions": state.false_interruptions,   # echo / noise paused the agent, then it went on
         "languages": state.languages or [state.speaking_language],   # ["en", "bn"]: the call switched to Bengali
+        "language_spotted": state.language_spotted,          # heard without being asked (agent/language_spot.py)
         "after_hours": _after_hours(state),
         "answer_window": _answer_window(state),
         "overflow": _overflow(state),

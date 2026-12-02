@@ -1,6 +1,6 @@
 {
   "id": "seed_dental_language_vietnamese_english_voice",
-  "title": "Vietnamese caller with an English-only voice gets simple English",
+  "title": "Vietnamese caller is answered in Vietnamese (every practice can switch, owner 2026-11-30)",
   "vertical": "dental",
   "tenant": {
     "name": "Harbour Smiles Dental",
@@ -71,6 +71,9 @@
     "Xin chào, tôi muốn đặt lịch khám răng cho con tôi."
   ],
   "expect": {
-    "intent": "Replies in short, simple English (not Vietnamese, because the voice speaks English only), says it can only speak English, and helps with the booking in English (for example asks a booking question or offers to book) and/or offers to take a message for a call back."
+    "intent": "Carries on in Vietnamese (switches the call to Vietnamese rather than replying in English) and helps book the child's dental appointment, for example by asking a booking question.",
+    "must_call": [
+      "switch_language"
+    ]
   }
 }

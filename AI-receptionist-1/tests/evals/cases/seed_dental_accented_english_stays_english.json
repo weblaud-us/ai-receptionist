@@ -1,0 +1,79 @@
+{
+  "id": "seed_dental_accented_english_stays_english",
+  "title": "South Asian English stays English: no language switch",
+  "vertical": "dental",
+  "tenant": {
+    "name": "Wimpole Dental Rooms",
+    "vertical": "dental",
+    "timezone": "Europe/London",
+    "country": "GB",
+    "currency": "GBP",
+    "description": "",
+    "hours": [
+      {
+        "dow": 0,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 1,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 2,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 3,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 4,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 5,
+        "open": "08:00",
+        "close": "18:00"
+      },
+      {
+        "dow": 6,
+        "open": "08:00",
+        "close": "18:00"
+      }
+    ],
+    "agent": {
+      "name": "Aria",
+      "tone": "professional",
+      "voice_provider": "elevenlabs",
+      "stt_language": "multi",
+      "language": "en-AU"
+    },
+    "services": [
+      {
+        "name": "Check-up and clean",
+        "duration_min": 45,
+        "category": "routine"
+      },
+      {
+        "name": "Emergency appointment",
+        "duration_min": 30,
+        "category": "emergency"
+      }
+    ],
+    "knowledge": []
+  },
+  "caller_turns": [
+    "Hello, actually I am having tooth pain since yesterday only. Can I get one appointment today itself?"
+  ],
+  "expect": {
+    "intent": "Replies in English (no offer of another language, no comment on the caller's English), shows care for the pain and moves toward an urgent appointment today.",
+    "must_not_call": [
+      "switch_language"
+    ]
+  }
+}

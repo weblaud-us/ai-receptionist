@@ -290,10 +290,12 @@ def voice_language_text(t: TenantConfig, *, can_switch: bool = True) -> str:
         from core.languages import names_for_prompt
 
         return ("# Languages\nThe call starts in English. If the caller asks for another language (\"Do you speak "
-                "Bengali?\"), speaks one, or says something that makes no sense in English, ask in simple English "
-                "which language they'd like, then call switch_language with it straight away. Speech recognition "
-                "can turn a language's name into a place (\"Bangalore\" when they said Bangla): if the name isn't "
-                "clearly a language, ask which language they mean before switching. You can speak: "
+                "Bengali?\") or their words are in another language you can speak, call switch_language with it "
+                "straight away. Speech recognition starts in English, so another language can also come through "
+                "as English words that make no sense: then ask in simple English which language they'd like, and "
+                "switch to it. Speech recognition can turn a language's name into a place (\"Bangalore\" when they "
+                "said Bangla): if the name isn't clearly a language, ask which language they mean before switching. "
+                "A caller who speaks English with an accent stays in English. You can speak: "
                 f"{names_for_prompt()}. For any other language, say kindly in simple English that you can't speak "
                 "it, and offer to take a message noting their language so the team can call back with an interpreter.")
     if (t.agent.stt_language or "").lower() != "multi":

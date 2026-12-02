@@ -775,3 +775,83 @@ async def test_llm_clients_share_one_tls_setup_built_before_the_call(monkeypatch
     for client in (session_factory.openai_client(), session_factory.anthropic_client()):
         pool = client._client._transport._pool                    # httpx → httpcore
         assert pool._ssl_context is ctx
+
+
+class _FakeSession:
+    """What offer_language touches on an AgentSession."""
+
+    def __init__(self, agent=None):
+        self.current_agent = agent
+        self.vad = None
+        self.interrupted = 0
+        self.handed_to = None
+
+    def interrupt(self):
+        self.interrupted += 1
+
+    def update_agent(self, agent):
+        self.handed_to = agent
+
+
+def _spotting_agent():
+    from livekit.agents import llm as lk_llm
+
+    from agent.language_spot import LanguageSpotter
+
+    state = _state()
+    state.spotter = LanguageSpotter(transcribe=lambda wav, s: None)
+    ctx = lk_llm.ChatContext()
+    ctx.add_message(role="assistant", content="Thanks for calling. How can I help?")
+    garbled = ctx.add_message(role="user", content="I'm a tea bath")      # Flux's guess at Bangla
+    agent = ReceptionistAgent(state, chat_ctx=ctx)
+    return state, agent, garbled
+
+
+def test_a_caller_heard_speaking_bangla_is_asked_in_bangla_with_their_own_words():
+    from core import languages
+
+    state, agent, garbled = _spotting_agent()
+    session = _FakeSession(agent)
+    bengali = agent.offer_language(languages.find("bn"), "আমার দাঁতে ব্যথা", garbled, session=session)
+    assert isinstance(bengali, ReceptionistAgent) and bengali.language == "bn" and bengali.offer and bengali.resumed
+    assert session.handed_to is bengali and session.interrupted == 1
+    assert state.language_spotted == "bn" and state.languages == ["en", "bn"]
+    assert state.spotter.mode == "verify" and state.spotter.offered == "bn"     # their answer is read too
+    said = [m.text_content for m in bengali.chat_ctx.items if getattr(m, "role", "") == "user"]
+    assert said == ["আমার দাঁতে ব্যথা"]                                          # not "I'm a tea bath"
+    assert "# Language now: Bengali" in bengali.instructions
+
+
+def test_the_offer_is_made_once_and_never_over_a_running_tool_or_another_agent():
+    from core import languages
+
+    state, agent, garbled = _spotting_agent()
+    state.tool_running = True
+    assert agent.offer_language(languages.find("hi"), "नमस्ते", garbled, session=_FakeSession(agent)) is None
+    state.tool_running = False
+    assert agent.offer_language(languages.find("hi"), "नमस्ते", garbled, session=_FakeSession(object())) is None
+    assert agent.offer_language(languages.find("hi"), "नमस्ते", garbled, session=_FakeSession(agent)) is not None
+    assert agent.offer_language(languages.find("bn"), "আমি", garbled, session=_FakeSession(agent)) is None
+    assert state.languages == ["en", "hi"]
+
+
+def test_the_offer_asks_in_the_language_and_keeps_english_one_step_away():
+    from agent.receptionist import offer_instructions
+    from core import languages
+
+    text = offer_instructions(languages.find("bn"))
+    assert "Bengali (বাংলা)" in text and "switch_language with English" in text and "Don't greet" in text
+
+
+def test_spotting_starts_only_for_english_practices_with_it_switched_on(monkeypatch):
+    from agent import language_spot
+    from agent.worker import _call_state
+
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-test")
+    room = type("Room", (), {"name": "call-1"})()
+    ctx = type("Ctx", (), {"room": room})()
+    caller = {"is_sip": True, "caller": "+447700900123", "dialed": "+442079460418", "sip_call_id": "s",
+              "sip_trunk_id": "t"}
+    assert isinstance(_call_state(ctx, caller, load_profile()).spotter, language_spot.LanguageSpotter)
+    monkeypatch.setattr(settings, "VOICE_LANGUAGE_DETECT", False)
+    assert _call_state(ctx, caller, load_profile()).spotter is None
