@@ -182,6 +182,9 @@ EDITABLE: Dict[str, Spec] = {
         ("TRIAL_MINUTES", "Trial minutes", "A hard cap during the trial."),
         ("PAST_DUE_SUSPEND_DAYS", "Suspend after unpaid (days)"),
         ("CANCEL_RETENTION_DAYS", "Keep a cancelled business's data for (days)"),
+        ("NUMBER_PROVISIONING_ENABLED", "Buy phone numbers automatically",
+         "Off = buy each number in Twilio yourself and assign it in the admin. On = numbers are bought in the "
+         "app and charged to your Twilio account; needs the Twilio keys and SIP trunk IDs."),
         ("STRIPE_AUTOMATIC_TAX", "Stripe Tax"),
         ("STRIPE_METER_EVENT_NAME", "Stripe overage meter event"),
         ("STRIPE_PRICE_STARTER_MONTHLY", "Price ID: Starter monthly"),
@@ -226,6 +229,7 @@ EDITABLE: Dict[str, Spec] = {
         ("WEB_DEMO_ENABLED", "Landing-page live demo"),
         ("WEB_DEMO_TENANT_AU", "Demo practice, Australia (tenant id)"),
         ("WEB_DEMO_TENANT_GB", "Demo practice, UK (tenant id)"),
+        ("WEB_DEMO_TENANT_IE", "Demo practice, Ireland (tenant id)"),
         ("WEB_DEMO_MAX_SECONDS", "Demo call length (s)"),
         ("WEB_DEMO_PER_ACCOUNT_DAY", "Demos per Google account per day"),
         ("WEB_DEMO_PER_IP_HOUR", "Demos per visitor per hour"),

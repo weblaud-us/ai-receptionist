@@ -43,7 +43,7 @@ DIARY_COLLECTIONS = ("appointments", "slot_locks", "contacts", "messages", "lead
 
 
 def demo_tenant_ids() -> set[str]:
-    return {t for t in (settings.WEB_DEMO_TENANT_AU.strip(), settings.WEB_DEMO_TENANT_GB.strip()) if t}
+    return {t for t in (settings.web_demo_tenant(r) for r in REGIONS) if t}
 
 
 def is_demo_tenant(tenant_id: Optional[str]) -> bool:

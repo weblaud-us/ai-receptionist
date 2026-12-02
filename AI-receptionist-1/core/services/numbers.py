@@ -78,7 +78,7 @@ def setup_problems() -> List[str]:
     """What's missing for automatic numbers, in words the platform page can show. Empty = ready."""
     problems: List[str] = []
     if not settings.NUMBER_PROVISIONING_ENABLED:
-        problems.append("Set NUMBER_PROVISIONING_ENABLED=true")
+        problems.append("Turn on \"Buy phone numbers automatically\" (admin → Settings) or set NUMBER_PROVISIONING_ENABLED=true")
     if settings.telephony_provider == "twilio":
         if not (settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN):
             problems.append("Set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN")
@@ -148,7 +148,7 @@ async def list_owned(db: Any, *, limit: int = 500) -> List[Dict[str, Any]]:
     Development (fake mode): the softphone test numbers."""
     m = mode()
     if m == "off":
-        raise ProvisioningError("Number provisioning is off. Set NUMBER_PROVISIONING_ENABLED=true.", status=503)
+        raise ProvisioningError("Number provisioning is off. Turn on \"Buy phone numbers automatically\" in admin → Settings.", status=503)
     rows: List[Dict[str, Any]] = []
     if m == "fake":
         rows = [{"e164": n, "friendly_name": "Softphone test number", "sid": "fake", "country": "US"}

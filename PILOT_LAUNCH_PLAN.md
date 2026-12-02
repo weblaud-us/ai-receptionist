@@ -38,9 +38,10 @@ Real patients' calls will go through this server, so close the gaps that only ma
 - [ ] **Don't change `SECRET_KEY`.** `TOKEN_ENCRYPTION_KEY` isn't set, so stored secrets (calendar tokens,
       two-factor, clinical notes) are encrypted with a key made from `SECRET_KEY`. Changing it makes them
       unreadable. Carry it over to production later.
-- [ ] **Flags off** in `AI-receptionist-1/.env` on the server: `SIGNUP_ENABLED=false`,
-      `NUMBER_PROVISIONING_ENABLED=false`, `OUTBOUND_DIALER_ENABLED=false` (you onboard pilot clients
-      yourself).
+- [ ] **Flags off** (you onboard pilot clients yourself), in the live platform admin → Settings:
+      "Public sign-up", "Buy phone numbers automatically" and "Sales dialer master switch" (or in the
+      server's `.env`: `SIGNUP_ENABLED`, `NUMBER_PROVISIONING_ENABLED`, `OUTBOUND_DIALER_ENABLED` = false).
+      Also false in your laptop's `.env`: the admin keeps the server's and the laptop's settings apart.
 - [ ] **Deploy rule:** run `./deploy/dev-server.sh` only after practices close (one voice worker: a rebuild
       waits for live calls to end), and only after tests pass.
 - [ ] **Pilot agreement** with each practice: what LaudLine does, that calls are transcribed (not

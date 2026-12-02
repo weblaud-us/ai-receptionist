@@ -177,3 +177,22 @@ async def test_a_failed_first_read_says_the_process_is_on_env_values(monkeypatch
     with caplog.at_level("WARNING", logger="core.platform_settings"):
         assert not await ps.refresh(0, db=_SlowDb(0.2))
     assert "runs on its .env values" in caplog.text
+
+
+async def test_automatic_number_buying_is_switched_from_the_admin(db, monkeypatch):
+    from core.services import numbers
+
+    monkeypatch.setattr(settings, "NUMBER_PROVISIONING_ENABLED", False)
+    assert numbers.mode() == "off"
+    view = await _save(db, {"NUMBER_PROVISIONING_ENABLED": True})
+    assert settings.NUMBER_PROVISIONING_ENABLED and numbers.mode() != "off"
+    assert _item(view, "NUMBER_PROVISIONING_ENABLED")["source"] == "admin"
+    await _save(db, {"NUMBER_PROVISIONING_ENABLED": False})
+    assert numbers.mode() == "off"
+
+
+def test_numbers_cant_be_switched_on_in_production_without_twilio(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("TWILIO_SIP_TRUNK_SID", "")
+    with pytest.raises(ps.SettingsError, match="NUMBER_PROVISIONING_ENABLED needs"):
+        ps.validate({"NUMBER_PROVISIONING_ENABLED": True})

@@ -265,3 +265,14 @@ async def test_leads_past_retention_are_deleted(db):
         {"_id": "dml_new", "google_sub": "b", "last_seen_at": now - timedelta(days=3)}])
     assert await wd.purge_leads(db, now) == 1
     assert [d["_id"] for d in await db[wd.DEMO_LEADS].find({}).to_list(5)] == ["dml_new"]
+
+
+def test_every_regions_demo_practice_counts_as_a_demo(monkeypatch):
+    # The Irish one too: its bookings are cleared and its calls are linked to the visitor's lead.
+    from core.services import web_demo
+
+    monkeypatch.setattr(settings, "WEB_DEMO_TENANT_AU", "ten_demo_au")
+    monkeypatch.setattr(settings, "WEB_DEMO_TENANT_GB", "ten_demo_gb")
+    monkeypatch.setattr(settings, "WEB_DEMO_TENANT_IE", "ten_demo_ie")
+    assert web_demo.demo_tenant_ids() == {"ten_demo_au", "ten_demo_gb", "ten_demo_ie"}
+    assert web_demo.is_demo_tenant("ten_demo_ie") and not web_demo.is_demo_tenant("ten_real_practice")
