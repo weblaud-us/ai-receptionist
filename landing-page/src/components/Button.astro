@@ -2,7 +2,7 @@
 /**
  * Link styled as a button (2px corners, an arrow that swaps on hover).
  * With `signup`, the href is the dashboard signup for this page's region and plan;
- * `data-signup-au` / `data-signup-uk` let the region switch swap it without a reload.
+ * `data-signup-au` / `-uk` / `-ie` let the region switch swap it without a reload.
  * Colours come from the surrounding band (.tone-dark / .tone-light).
  */
 import type { PlanKey } from '../data/plans';
@@ -27,6 +27,7 @@ const finalHref = signup ? signupUrl(region, signup) : href;
   class:list={['btn', `btn-${variant}`, size === 'lg' && 'btn-lg', className]}
   data-signup-au={signup ? signupUrl('au', signup) : undefined}
   data-signup-uk={signup ? signupUrl('uk', signup) : undefined}
+  data-signup-ie={signup ? signupUrl('ie', signup) : undefined}
   target={external ? '_blank' : undefined}
   rel={external ? 'noopener' : undefined}
 >

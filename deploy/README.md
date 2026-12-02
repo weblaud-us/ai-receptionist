@@ -219,9 +219,9 @@ To switch it on:
 2. `AI-receptionist-1/.env`: `WEB_DEMO_ENABLED=true` and `GOOGLE_SIGNIN_CLIENT_ID=<that client ID>`
    (the API checks visitors' Google sign-in against it; it falls back to `GOOGLE_OAUTH_CLIENT_ID`). A Cartesia key (`CARTESIA_API_KEY`,
    `CARTESIA_VOICE_ID`) gives the demo the platform voice.
-3. Seed the two demo practices, then put their ids in the same `.env`:
+3. Seed the three demo practices, then put their ids in the same `.env`:
    `./deploy/dev-server.sh exec api python -m scripts.seed_web_demo`, then
-   `WEB_DEMO_TENANT_AU=ten_demo_au` and `WEB_DEMO_TENANT_GB=ten_demo_gb`.
+   `WEB_DEMO_TENANT_AU=ten_demo_au`, `WEB_DEMO_TENANT_GB=ten_demo_gb` and `WEB_DEMO_TENANT_IE=ten_demo_ie`.
 4. `deploy/dev-server.env`: `VITE_WEB_DEMO=true`, `VITE_GOOGLE_CLIENT_ID=<same client ID>`, and
    `LIVEKIT_WSS_URL=wss://<your-project>.livekit.cloud` (not the `YOUR-PROJECT` placeholder).
 5. Rebuild and restart: `./deploy/dev-server.sh`.

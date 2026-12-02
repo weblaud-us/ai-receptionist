@@ -15,32 +15,32 @@
  */
 import Button from './Button.astro';
 import R from './R.astro';
+import { asRegional } from '../data/regions';
 import { DEMO_PRACTICE, LINKS, WEB_DEMO } from '../data/site';
 
-/** Things to try, as the patient. `say` is what the visitor reads out; the AU and UK lines differ. */
+/** Things to try, as the patient. `say` is what the visitor reads out; the regions' lines differ. */
 const roles = [
   {
     id: 'book',
     title: 'Book a check-up',
-    say: { au: 'Can I book a check-up and clean next Tuesday?', uk: 'Can I book a check-up next Tuesday?' },
+    say: { au: 'Can I book a check-up and clean next Tuesday?', uk: 'Can I book a check-up next Tuesday?', ie: 'Can I book a check-up next Tuesday?' },
   },
   {
     id: 'price',
     title: 'Ask for a price',
-    say: { au: 'Roughly what does a full arch of implants cost?', uk: 'Roughly what does a full arch of implants cost?' },
+    say: 'Roughly what does a full arch of implants cost?',
   },
   {
     id: 'regional',
-    title: { au: 'Health fund question', uk: 'NHS question' },
-    say: { au: 'Do you take Bupa? Can I claim on the spot?', uk: 'Are you taking on new NHS patients?' },
+    title: { au: 'Health fund question', uk: 'NHS question', ie: 'Medical card question' },
+    say: { au: 'Do you take Bupa? Can I claim on the spot?', uk: 'Are you taking on new NHS patients?', ie: 'Do you take the medical card?' },
   },
   {
     id: 'emergency',
     title: 'Describe an emergency',
-    say: { au: 'My face is swollen and it’s getting hard to swallow.', uk: 'My face is swollen and it’s getting hard to swallow.' },
+    say: 'My face is swollen and it’s getting hard to swallow.',
   },
 ] as const;
-const both = (v: string | { au: string; uk: string }) => (typeof v === 'string' ? { au: v, uk: v } : v);
 ---
 {
   WEB_DEMO.enabled && (
@@ -77,9 +77,9 @@ const both = (v: string | { au: string; uk: string }) => (typeof v === 'string' 
             roles.map((r) => (
               <li>
                 <button type="button" class="live-role" data-ld-role={r.id}>
-                  <span class="live-role-title"><R v={both(r.title)} /></span>
+                  <span class="live-role-title"><R v={asRegional<string>(r.title)} /></span>
                   {/* Read by live-demo.ts (pickRole) and shown under the orb once picked. */}
-                  <span class="live-role-say sr-only">“<R v={both(r.say)} />”</span>
+                  <span class="live-role-say sr-only">“<R v={asRegional<string>(r.say)} />”</span>
                 </button>
               </li>
             ))

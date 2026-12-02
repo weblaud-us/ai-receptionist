@@ -18,7 +18,7 @@ export interface DemoLead {
   email_domain: string
   hosted_domain: string
   practice_name: string
-  region: 'au' | 'uk' | string
+  region: 'au' | 'uk' | 'ie' | string
   status: DemoLeadStatus
   notes: string
   demo_count: number

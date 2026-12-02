@@ -314,6 +314,7 @@ class Settings(BaseSettings):
     WEB_DEMO_ENABLED:           bool = Field(default=False)
     WEB_DEMO_TENANT_AU:         str  = Field(default="")   # tenant id of the fictional AU demo practice
     WEB_DEMO_TENANT_GB:         str  = Field(default="")   # tenant id of the fictional UK demo practice
+    WEB_DEMO_TENANT_IE:         str  = Field(default="")   # tenant id of the fictional Irish demo practice
     WEB_DEMO_MAX_SECONDS:       int  = Field(default=180, ge=30, le=900)  # each demo call ends after this
     WEB_DEMO_PER_ACCOUNT_DAY:   int  = Field(default=5)    # demos one Google account can start per day
     WEB_DEMO_PER_IP_HOUR:       int  = Field(default=10)
@@ -667,9 +668,9 @@ class Settings(BaseSettings):
         return (self.GOOGLE_SIGNIN_CLIENT_ID or self.GOOGLE_OAUTH_CLIENT_ID).strip()
 
     def web_demo_tenant(self, region: str) -> str:
-        """The demo practice for a landing-page region ("au" / "uk"); "" = none set up."""
-        return {"au": self.WEB_DEMO_TENANT_AU, "uk": self.WEB_DEMO_TENANT_GB,
-                "gb": self.WEB_DEMO_TENANT_GB}.get((region or "").lower(), "").strip()
+        """The demo practice for a landing-page region ("au" / "uk" / "ie"); "" = none set up."""
+        return {"au": self.WEB_DEMO_TENANT_AU, "uk": self.WEB_DEMO_TENANT_GB, "gb": self.WEB_DEMO_TENANT_GB,
+                "ie": self.WEB_DEMO_TENANT_IE}.get((region or "").lower(), "").strip()
 
     @property
     def tts_fallbacks(self) -> list[str]:

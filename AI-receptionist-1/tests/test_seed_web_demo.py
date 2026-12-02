@@ -1,4 +1,4 @@
-"""scripts/seed_web_demo.py: two fictional, always-open demo practices with no alerts; re-runs reset them."""
+"""scripts/seed_web_demo.py: three fictional, always-open demo practices with no alerts; re-runs reset them."""
 
 from config import settings
 from core.repositories import Repos
@@ -6,12 +6,15 @@ from core.tenancy import resolve_by_id
 from scripts.seed_web_demo import seed
 
 
-async def test_seed_creates_both_demo_practices(db):
-    assert await seed(db, max_concurrent=4) == ["ten_demo_au", "ten_demo_gb"]
-    au, gb = await resolve_by_id("ten_demo_au"), await resolve_by_id("ten_demo_gb")
+async def test_seed_creates_the_demo_practices(db):
+    assert await seed(db, max_concurrent=4) == ["ten_demo_au", "ten_demo_gb", "ten_demo_ie"]
+    au, gb, ie = [await resolve_by_id(t) for t in ("ten_demo_au", "ten_demo_gb", "ten_demo_ie")]
     assert (au.name, au.country, au.currency, au.vertical) == ("Harbourline Dental", "AU", "AUD", "dental")
     assert (gb.name, gb.country, gb.timezone) == ("Wimpole Dental Rooms", "GB", "Europe/London")
-    for t in (au, gb):
+    assert (ie.name, ie.country, ie.currency, ie.timezone) == ("Ashgrove Dental", "IE", "EUR", "Europe/Dublin")
+    assert ie.dental.practice_type == "mixed_ie" and ie.dental.accepts_prsi and not ie.dental.accepts_medical_card
+    assert "virtual assistant" in ie.greeting_text()                       # EU AI Act, up front
+    for t in (au, gb, ie):
         assert t.status == "active" and len(t.hours) == 7 and t.limits.max_concurrent_calls == 4
         assert t.agent.name == "Ava" and t.agent.max_call_minutes * 60 >= settings.WEB_DEMO_MAX_SECONDS
         assert not t.notifications.owner_email and not t.notifications.daily_digest
@@ -27,7 +30,7 @@ async def test_the_demo_practices_have_fees_so_a_price_question_gets_an_answer(d
     from core.prompts.builder import BusinessSnapshot, build_voice_prompt
 
     await seed(db)
-    for tenant_id, clean in (("ten_demo_au", "from $220"), ("ten_demo_gb", "from £95")):
+    for tenant_id, clean in (("ten_demo_au", "from $220"), ("ten_demo_gb", "from £95"), ("ten_demo_ie", "from €110")):
         services = await Repos(db, tenant_id).services.find({})
         by_name = {s["name"]: s for s in services}
         assert by_name["Check-up and clean"]["price"]["display"] == clean

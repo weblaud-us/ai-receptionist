@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "description": "Public marketing site for the dental AI receptionist (AU and UK). Static Astro build served by Nginx.",
+  "description": "Public marketing site for the dental AI receptionist (AU, UK and Ireland). Static Astro build served by Nginx.",
   "engines": {
     "node": ">=22.23.4"
   },

@@ -66,7 +66,7 @@ async def demo_config():
 
 class StartBody(BaseModel):
     credential: str = Field(min_length=20, max_length=4096)
-    region: Literal["au", "uk"] = "au"
+    region: Literal["au", "uk", "ie"] = "au"
     page: str = Field(default="", max_length=120)
     referrer: str = Field(default="", max_length=200)
     utm_source: str = Field(default="", max_length=80)

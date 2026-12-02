@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 DEMO_LEADS = "web_demo_leads"
 STATUSES = ("new", "contacted", "qualified", "not_a_fit")
-REGIONS = ("au", "uk")
+REGIONS = ("au", "uk", "ie")
 MAX_SESSIONS = 20
 # What a demo practice keeps only briefly: everything a visitor's call can create except the call itself.
 DIARY_COLLECTIONS = ("appointments", "slot_locks", "contacts", "messages", "leads", "conversations",

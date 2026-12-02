@@ -1,11 +1,11 @@
-# Landing page (dental, AU and UK)
+# Landing page (dental, AU, UK and Ireland)
 
 The public marketing site for the dental AI receptionist: an overflow, lunch-break and after-hours
-receptionist for private and mixed dental practices in Australia (first) and the UK. Static Astro
+receptionist for private and mixed dental practices in Australia (first), the UK and Ireland. Static Astro
 build, Tailwind v4, a few small TypeScript scripts, no UI framework. Served by Nginx in production.
 
 **With the whole stack:** `npm run stack` (or `make dev`) from the repo root starts the landing page
-with everything else, on **http://localhost:4321** (Australia at `/`, United Kingdom at `/uk/`). Its
+with everything else, on **http://localhost:4321** (Australia at `/`, United Kingdom at `/uk/`, Ireland at `/ie/`). Its
 signup and sign-in buttons point at the local client dashboard on :5173. Logs: `docker compose logs -f landing`.
 
 **On its own:**
@@ -26,23 +26,24 @@ Settings are build-time `VITE_*` variables: see [.env.example](.env.example).
 
 | Path | What it is |
 |---|---|
-| `src/pages/index.astro`, `src/pages/uk/index.astro` | The same page prerendered for each region (`/` is `en-AU`, `/uk/` is `en-GB`, with hreflang). |
+| `src/pages/index.astro`, `src/pages/uk/index.astro`, `src/pages/ie/index.astro` | The same page prerendered for each region (`/` is `en-AU`, `/uk/` is `en-GB`, `/ie/` is `en-IE`, with hreflang). |
 | `src/components/LandingPage.astro` | Section order: Hero (with "Talk to Ava", or the sample calls when the live demo is off), Sample calls, Pricing, FAQ, closing band. Kept short on purpose: detail goes in FAQ answers and the /legal pages, not new sections. |
-| `src/data/regions.ts` | Everything that differs by region: currency, PMS, emergency number, hosting, sample practice. `Regional<T>` makes a missing UK (or AU) value a type error. |
+| `src/data/regions.ts` | Everything that differs by region: currency, PMS, emergency number, hosting, sample practice. `Regional<T>` makes a missing value for any region a type error. |
 | `src/data/plans.ts` | Mirror of `AI-receptionist-1/core/billing/plans.py` (dental plans, onboarding fees, overage, trial). |
-| `src/data/scenarios.ts` | The three sample calls, with timed transcript lines, for both regions. Agent lines follow the live agent's greeting and fee rules. |
+| `src/data/scenarios.ts` | The three sample calls, with timed transcript lines, for each region. Agent lines follow the live agent's greeting and fee rules. |
 | `src/data/faq.ts`, `src/data/site.ts` | FAQ copy (including forwarding, after the call, patient data and the pilot); brand, nav and env-driven links. |
 | `src/styles/global.css` | Design tokens (`@theme`), a capped fluid type scale, region visibility rules, reduced-motion rules. |
 | `src/scripts/*.ts` | Region switch, header and mobile menu (plus the phone-only pilot bar), sample-call player, live demo. `motion/` is deliberately calm: a fade-up per section heading, the orb behind the hero and closing band, the footer reveal. No preloader, smooth-scroll library or pinned scenes. |
-| `public/region-init.js` | Runs in `<head>` before first paint to apply a saved AU/UK choice (an external file because the CSP allows no inline script). |
+| `public/region-init.js` | Runs in `<head>` before first paint to apply a saved AU/UK/IE choice (an external file because the CSP allows no inline script). |
 
-**Region switch.** Both regions' text is in the HTML (`<R>` and `<Regional>` components); CSS hides
-the inactive one from `html[data-region]`. The toggle flips that attribute and updates `lang`, the
-title and the URL (`/` ↔ `/uk/`). It also rewrites signup links (`data-signup-au` / `data-signup-uk`)
+**Region switch.** Every region's text is in the HTML (`<R>` and `<Regional>` components, class
+`r r-<region>`; regions with the same text share one element); CSS hides the others from
+`html[data-region]`. The toggle flips that attribute and updates `lang`, the title and the URL (`/`,
+`/uk/`, `/ie/`). It also rewrites signup links (`data-signup-au` / `-uk` / `-ie`)
 and fires `regionchange`, which the calculator and demo player listen for. The choice is remembered
 in `localStorage` when storage is available.
 
-**Signup links** go to `VITE_DASHBOARD_SIGNUP_URL?vertical=dental&country=AU|GB&plan=…`, which
+**Signup links** go to `VITE_DASHBOARD_SIGNUP_URL?vertical=dental&country=AU|GB|IE&plan=…`, which
 the dashboard's signup page already reads.
 
 **Prices** come only from `src/data/plans.ts`. When `plans.py` changes, update `plans.ts`.
@@ -111,9 +112,10 @@ The page only claims what the product does today:
   `VITE_BOOK_DEMO_URL`. `AI-receptionist-1/ui/call.html` shows the practice's own name.
 - [ ] **Prices:** `plans.py` marks the dental prices and onboarding fees as placeholders. Set the real
   ones there and in Stripe, then mirror them in `src/data/plans.ts`.
-- [ ] **Sample practice details** (fictional names; ACMA and Ofcom reserved phone numbers) and the
+- [ ] **Sample practice details** (fictional names; ACMA, Ofcom and ComReg reserved phone numbers) and the
   consultation fees in `src/data/regions.ts` and `scenarios.ts` are illustrative.
 - [ ] **Clinical copy:** have a dentist review the emergency wording in `scenarios.ts` and `faq.ts`,
   as `DENTAL_ROADMAP.md` asks for the product itself.
 - [ ] **Hosting claims:** confirm the AU and UK regional stacks are live before publishing "Hosted in
-  Sydney / London" (`docs/legal/SUBPROCESSORS.md` still says to confirm availability per region).
+  Sydney / London", and that the Irish page's "servers and database in Germany, in the EU" holds for the
+  database (Atlas) region too" (`docs/legal/SUBPROCESSORS.md` still says to confirm availability per region).

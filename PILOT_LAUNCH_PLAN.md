@@ -75,9 +75,15 @@ is English-speaking and in the EU: same agent, but every call says "I'm an AI as
 - [x] `packages/shared/src/lib/format.ts`: `EUR` in `CURRENCIES`
 - [x] `platform-dashboard/src/pages/NewBusiness.tsx`: EUR for Irish practices (picking a country also sets its time zone and currency)
 - [x] Signup, onboarding, settings (medical card, PRSI, CRO number) and the number picker show Ireland
-- [ ] Landing page: an Irish page (`/ie/`) with EUR prices. **Deferred** until you market in Ireland: every
-      regional string and the sample-call audio need an Irish version. Pilot practices are onboarded by you.
-- [ ] 🧑 Decide: the landing page says "Hosted in Sydney" / "Hosted in London", but the pilot runs in Germany
+- [x] Landing page: an Irish page (`/ie/`, AU | UK | IE switch) with EUR prices, Irish sample calls (rendered
+      audio: medical card / PRSI, 112 or 999, "virtual assistant" greeting), GDPR and EU hosting copy
+- [x] Live demo: an Irish demo practice (Ashgrove Dental, `ten_demo_ie`) in `scripts/seed_web_demo.py`
+- [ ] 🧑 Seed it and switch it on: `./deploy/dev-server.sh exec api python -m scripts.seed_web_demo`, then
+      `WEB_DEMO_TENANT_IE=ten_demo_ie` in the server's `.env` (until then the Irish page's live demo says
+      it isn't available and points to the sample calls)
+- [ ] 🧑 Confirm the database (Atlas) region is in the EU: the Irish page says "database, transcripts and
+      servers are in Germany, in the EU"
+- [ ] 🧑 Decide: the AU and UK pages say "Hosted in Sydney" / "Hosted in London", but the pilot runs in Germany
 - [x] Type check and frontend tests pass
 
 **You 🧑**

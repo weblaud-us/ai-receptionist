@@ -8,23 +8,23 @@ import Button from './Button.astro';
 import LiveDemo from './LiveDemo.astro';
 import R from './R.astro';
 import SampleCalls from './SampleCalls.astro';
-import { both, money } from '../data/regions';
+import { both, money, same } from '../data/regions';
 import { BRAND, WEB_DEMO } from '../data/site';
 
 const headlineValue = both((r, f) => money(r, f.implantValue));
 const live = WEB_DEMO.enabled;
 const trust = [
-  { au: 'Keeps your number', uk: 'Keeps your number' },
-  { au: 'Books into Cliniko', uk: 'Books into your diary' },
-  both((_, f) => `Hosted in ${f.hosting.city}`),
-  { au: 'Calls never recorded', uk: 'Calls never recorded' },
+  same('Keeps your number'),
+  { au: 'Books into Cliniko', uk: 'Books into your diary', ie: 'Books into your diary' },
+  both((_, f) => `Hosted in ${f.hosting.short}`),
+  same('Calls never recorded'),
 ];
 ---
 <section id="top" data-tone="dark" data-orb="hero" class="tone-dark glow overflow-hidden" aria-labelledby="hero-title">
   <div class="container-page grid min-h-[100svh] grid-cols-1 content-center items-center gap-x-[4vw] gap-y-12 pb-16 pt-[max(7rem,8vw)] lg:grid-cols-12 lg:pb-[max(3rem,3vw)]">
     <div class="lg:col-span-7">
       <p class="eyebrow">
-        <R v={{ au: 'After-hours and busy-line cover for Australian dental practices', uk: 'After-hours and busy-line cover for UK dental practices' }} />
+        <R v={{ au: 'After-hours and busy-line cover for Australian dental practices', uk: 'After-hours and busy-line cover for UK dental practices', ie: 'After-hours and busy-line cover for Irish dental practices' }} />
       </p>
       <h1 id="hero-title" class="display hero-title mt-5 text-[var(--fg)]">
         Stop losing <R v={headlineValue} /> implant patients <span class="hl">to voicemail.</span>
@@ -34,6 +34,7 @@ const trust = [
           v={{
             au: `When both lines are busy, the desk is at lunch or you've closed for the night, ${BRAND} answers in your practice's name and books the consultation straight into Cliniko. Your team comes back to bookings, not voicemails.`,
             uk: `When both lines are busy, the desk is at lunch or you've closed for the night, ${BRAND} answers in your practice's name and books the consultation straight into your practice diary. Your team comes back to bookings, not voicemails.`,
+            ie: `When both lines are busy, the desk is at lunch or you've closed for the night, ${BRAND} answers in your practice's name and books the consultation straight into your practice diary. Your team comes back to bookings, not voicemails.`,
           }}
         />
       </p>

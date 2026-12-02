@@ -120,11 +120,12 @@ async def test_demo_off_or_region_without_a_practice_is_503(demo, client, monkey
     monkeypatch.setattr(settings, "WEB_DEMO_ENABLED", False)
     assert _start(client).status_code == 503
     cfg = client.get("/public/web-demo/config").json()
-    assert cfg["enabled"] == {"au": False, "uk": False}
+    assert cfg["enabled"] == {"au": False, "uk": False, "ie": False}
 
 
 async def test_config_reports_regions(demo, client):
-    assert client.get("/public/web-demo/config").json()["enabled"] == {"au": True, "uk": False}
+    assert client.get("/public/web-demo/config").json()["enabled"] == {"au": True, "uk": False, "ie": False}
+    assert _start(client, region="ie").status_code == 503                   # no Irish demo practice yet
 
 
 async def test_demos_per_account_are_limited(demo, client, monkeypatch):

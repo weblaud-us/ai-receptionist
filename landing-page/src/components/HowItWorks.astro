@@ -13,7 +13,11 @@ const lead = both((r, f) => `about ${money(r, f.implantValue)}`);
 const summary = both(
   (r, f) => `Asked what a full arch of implants costs. Told the consultation fee (${money(r, f.consultFee)}) and booked an implant consultation.`,
 );
-const diary = { au: 'Books the right appointment with the right dentist, straight into Cliniko', uk: 'Books the right appointment with the right dentist, straight into your diary' };
+const diary = {
+  au: 'Books the right appointment with the right dentist, straight into Cliniko',
+  uk: 'Books the right appointment with the right dentist, straight into your diary',
+  ie: 'Books the right appointment with the right dentist, straight into your diary',
+};
 
 const steps = [
   {
@@ -28,6 +32,7 @@ const steps = [
     body: {
       au: `She knows your treatments, your “from” fees and your dentists. ${diary.au}, and puts emergencies first.`,
       uk: `She knows your treatments, your “from” fees and your dentists. ${diary.uk}, and puts emergencies first.`,
+      ie: `She knows your treatments, your “from” fees and your dentists. ${diary.ie}, and puts emergencies first.`,
     },
   },
   {

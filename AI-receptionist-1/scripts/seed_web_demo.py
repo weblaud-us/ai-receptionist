@@ -1,8 +1,9 @@
 """
-Create (or refresh) the two fictional demo practices the landing page's "Talk to it now" demo calls:
+Create (or refresh) the three fictional demo practices the landing page's "Talk to it now" demo calls:
 
     Harbourline Dental    (AU, Mosman, Sydney)  — ten_demo_au
     Wimpole Dental Rooms  (UK, Marylebone)      — ten_demo_gb
+    Ashgrove Dental       (IE, Ranelagh, Dublin) — ten_demo_ie
 
     uv run python -m scripts.seed_web_demo
 
@@ -17,6 +18,7 @@ Then set in .env and restart the API and worker:
     WEB_DEMO_ENABLED=true
     WEB_DEMO_TENANT_AU=ten_demo_au
     WEB_DEMO_TENANT_GB=ten_demo_gb
+    WEB_DEMO_TENANT_IE=ten_demo_ie
 """
 
 from __future__ import annotations
@@ -40,6 +42,15 @@ DEMOS: List[Dict[str, Any]] = [
      # Mixed practice not taking new NHS patients; Denplan for private care (the "NHS-to-private" sample call).
      "dental": {"practice_type": "mixed_nhs", "accepts_nhs": True, "accepts_new_nhs_patients": False,
                 "finance_available": True}},
+    {"tenant_id": "ten_demo_ie", "slug": "demo-ashgrove-dental", "name": "Ashgrove Dental", "country": "IE",
+     "timezone": "Europe/Dublin", "currency": "EUR", "phone": "+353 20 910 4120",      # ComReg drama range
+     "address": {"line1": "14 Ashgrove Terrace", "city": "Ranelagh, Dublin 6", "region": "", "postcode": "D06",
+                 "country": "IE"},
+     "dentists": ["Dr Aoife Byrne", "Dr Ciarán Walsh"],
+     # Private practice that offers the PRSI Dental Treatment Benefit but not the medical card scheme
+     # (the "medical card" sample call).
+     "dental": {"practice_type": "mixed_ie", "accepts_medical_card": False, "accepts_prsi": True,
+                "finance_available": True}},
 ]
 
 ALWAYS_OPEN = [{"dow": d, "open": "00:00", "close": "24:00"} for d in range(7)]
@@ -54,6 +65,9 @@ DEMO_PRICES: Dict[str, Dict[str, tuple[int, str]]] = {
     "GB": {"New patient examination": (7500, "£75"), "Check-up and clean": (9500, "from £95"),
            "Emergency appointment": (8500, "from £85"), "Implant consultation": (7500, "£75"),
            "Invisalign consultation": (0, "free"), "Cosmetic consultation": (7500, "£75")},
+    "IE": {"New patient examination": (9000, "€90"), "Check-up and clean": (11000, "from €110"),
+           "Emergency appointment": (9500, "from €95"), "Implant consultation": (9000, "€90"),
+           "Invisalign consultation": (0, "free"), "Cosmetic consultation": (9000, "€90")},
 }
 # The demo practices try the stronger model first (owner, 2026-11-30); everyone else stays on VOICE_LLM_MODEL
 # until the two are compared on real test calls.
@@ -97,7 +111,7 @@ async def seed(db: Any, *, max_concurrent: int = 5) -> List[str]:
         if existing is None:
             await create_tenant(name=demo["name"], vertical="dental", timezone=demo["timezone"], country=demo["country"],
                                 currency=demo["currency"], phone=demo["phone"], status="active",
-                                region="eu" if demo["country"] == "GB" else "us", tenant_id=demo["tenant_id"],
+                                region="eu" if demo["country"] in ("GB", "IE") else "us", tenant_id=demo["tenant_id"],
                                 slug=demo["slug"], extra=extra, seed_template=True)
         else:
             # Re-run: reset the demo settings, keep the voice (and anything else) an admin chose since.
@@ -132,7 +146,8 @@ async def main() -> None:
         await disconnect_db()
     print("Demo practices ready:", ", ".join(ids))
     print("Set in .env, then restart the API and the voice worker:")
-    print("  WEB_DEMO_ENABLED=true\n  WEB_DEMO_TENANT_AU=ten_demo_au\n  WEB_DEMO_TENANT_GB=ten_demo_gb")
+    print("  WEB_DEMO_ENABLED=true\n  WEB_DEMO_TENANT_AU=ten_demo_au\n  WEB_DEMO_TENANT_GB=ten_demo_gb\n"
+          "  WEB_DEMO_TENANT_IE=ten_demo_ie")
 
 
 if __name__ == "__main__":

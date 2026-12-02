@@ -59,16 +59,18 @@ const jsonLd = {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- Applies a saved AU/UK choice before first paint (external file: the CSP allows no inline script). -->
+    <!-- Applies a saved AU/UK/IE choice before first paint (external file: the CSP allows no inline script). -->
     <script is:inline src="/region-init.js"></script>
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta name="title-au" content={titles.au} />
     <meta name="title-uk" content={titles.uk} />
+    <meta name="title-ie" content={titles.ie} />
     <meta name="theme-color" content="#05090C" />
     {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
     {!noindex && !path && <link rel="alternate" hreflang="en-AU" href={`${site}/`} />}
     {!noindex && !path && <link rel="alternate" hreflang="en-GB" href={`${site}/uk/`} />}
+    {!noindex && !path && <link rel="alternate" hreflang="en-IE" href={`${site}/ie/`} />}
     {!noindex && !path && <link rel="alternate" hreflang="x-default" href={`${site}/`} />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="sitemap" href="/sitemap-index.xml" />

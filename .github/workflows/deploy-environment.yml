@@ -61,6 +61,7 @@ jobs:
             --build-arg VITE_BOOK_DEMO_URL="$VAR_BOOK_DEMO_URL" \
             --build-arg VITE_DEMO_PHONE_AU="$VAR_DEMO_PHONE_AU" \
             --build-arg VITE_DEMO_PHONE_UK="$VAR_DEMO_PHONE_UK" \
+            --build-arg VITE_DEMO_PHONE_IE="$VAR_DEMO_PHONE_IE" \
             --build-arg VITE_PRIVACY_URL="$VAR_PRIVACY_URL" \
             --build-arg VITE_TERMS_URL="$VAR_TERMS_URL" \
             --build-arg VITE_DPA_URL="$VAR_DPA_URL" \
@@ -76,6 +77,7 @@ jobs:
           VAR_BOOK_DEMO_URL: ${{ vars.BOOK_DEMO_URL }}
           VAR_DEMO_PHONE_AU: ${{ vars.DEMO_PHONE_AU }}
           VAR_DEMO_PHONE_UK: ${{ vars.DEMO_PHONE_UK }}
+          VAR_DEMO_PHONE_IE: ${{ vars.DEMO_PHONE_IE }}
           VAR_PRIVACY_URL: ${{ vars.PRIVACY_URL }}
           VAR_TERMS_URL: ${{ vars.TERMS_URL }}
           VAR_DPA_URL: ${{ vars.DPA_URL }}

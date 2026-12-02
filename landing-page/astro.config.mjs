@@ -28,6 +28,7 @@ export default defineConfig({
       VITE_BOOK_DEMO_URL: link(),
       VITE_DEMO_PHONE_AU: link(),
       VITE_DEMO_PHONE_UK: link(),
+      VITE_DEMO_PHONE_IE: link(),
       VITE_PRIVACY_URL: link(),
       VITE_TERMS_URL: link(),
       VITE_DPA_URL: link(),

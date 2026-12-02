@@ -7,6 +7,7 @@
 import Wordmark from '../assets/laudline.svg';
 import Logo from './Logo.astro';
 import R from './R.astro';
+import { REGION, REGIONS } from '../data/regions';
 import { BRAND, LEGAL_DOCS, LINKS, WEB_DEMO, YEAR, legalHref } from '../data/site';
 
 interface Props {
@@ -48,8 +49,9 @@ const headClass = 'ord-label text-teal';
     <div class="lg:col-span-2">
       <h2 class={headClass}>Regions</h2>
       <ul class="mt-5 space-y-2.5 text-slate">
-        <li><a class={linkClass} href="/" hreflang="en-AU">Australia</a><span class="block ord-label">Sydney, ap-southeast-2</span></li>
-        <li><a class={linkClass} href="/uk/" hreflang="en-GB">United Kingdom</a><span class="block ord-label">London, eu-west-2</span></li>
+        {REGIONS.map((r) => (
+          <li><a class={linkClass} href={REGION[r].path} hreflang={REGION[r].locale}>{REGION[r].label}</a><span class="block ord-label">{REGION[r].hosting.label}</span></li>
+        ))}
         <li class="pt-1"><a class={linkClass} href={LINKS.login}>Sign in</a></li>
       </ul>
     </div>
@@ -62,8 +64,8 @@ const headClass = 'ord-label text-teal';
   <div class="container-page">
     <div class="flex flex-col gap-2 border-t border-[var(--line-strong)] py-[max(1rem,1.2vw)] ord-label text-slate sm:flex-row sm:justify-between">
       <p>© {YEAR} {BRAND}</p>
-      <p>Prices exclude <R v={{ au: 'GST', uk: 'VAT' }} />. Sample practices and phone numbers on this page are fictional.</p>
-      <p class="flex items-center gap-2"><span class="h-1.5 w-1.5 bg-teal" aria-hidden="true"></span><R v={{ au: 'Australia · Sydney', uk: 'United Kingdom · London' }} /></p>
+      <p>Prices exclude <R v={{ au: 'GST', uk: 'VAT', ie: 'VAT' }} />. Sample practices and phone numbers on this page are fictional.</p>
+      <p class="flex items-center gap-2"><span class="h-1.5 w-1.5 bg-teal" aria-hidden="true"></span><R v={{ au: 'Australia · Sydney', uk: 'United Kingdom · London', ie: 'Ireland · EU' }} /></p>
     </div>
   </div>
 </footer>

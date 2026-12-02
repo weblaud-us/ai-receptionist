@@ -47,9 +47,10 @@
   --tick-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
-/* ---------- Region switch: both variants are in the HTML; the inactive one is hidden. ---------- */
-html[data-region="au"] .r-uk,
-html[data-region="uk"] .r-au {
+/* ---------- Region switch: every variant is in the HTML (class "r r-<region>…"); the others are hidden. ---------- */
+html[data-region="au"] .r:not(.r-au),
+html[data-region="uk"] .r:not(.r-uk),
+html[data-region="ie"] .r:not(.r-ie) {
   display: none !important;
 }
 

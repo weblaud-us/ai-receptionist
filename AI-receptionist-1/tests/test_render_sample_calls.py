@@ -12,6 +12,10 @@ def test_parses_every_scenario_line_but_not_the_trace():
     assert au[1].text.startswith("Please hang up and call 000 now.")
     assert "999" in scenarios["emergency"]["uk"][1].text
     assert scenarios["regional"]["au"][0].text == "Hi, do you take Bupa? And can I claim on the spot?"
+    ie = scenarios["emergency"]["ie"]                 # the Irish script, not run into the UK one
+    assert ie[1].text.startswith("Please hang up and call 112 or 999 now.")
+    assert len(scenarios["emergency"]["uk"]) == 3 and "112" not in scenarios["emergency"]["uk"][1].text
+    assert "virtual assistant" in scenarios["implant-price"]["ie"][0].text
 
 
 def test_lines_keep_their_time_unless_the_previous_one_is_still_talking():

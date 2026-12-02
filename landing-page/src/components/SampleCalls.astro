@@ -12,7 +12,7 @@ import R from './R.astro';
 import Regional from './Regional.astro';
 import Wave from './Wave.astro';
 import { withRecording } from '../data/recordings';
-import { REGIONS, both } from '../data/regions';
+import { REGIONS, both, type Region } from '../data/regions';
 import { SCENARIOS, SPEAKER_LABEL } from '../data/scenarios';
 import { LINKS } from '../data/site';
 
@@ -26,7 +26,9 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
 const count = ['', 'one', 'two', 'three', 'four', 'five'][SCENARIOS.length] ?? String(SCENARIOS.length);
 const practice = both((_, f) => f.practice.name);
 const phone = LINKS.demoPhone;
-const hasLine = Boolean(LINKS.demoCall || phone.au || phone.uk);
+const hasLine = Boolean(LINKS.demoCall || REGIONS.some((r) => phone[r]));
+/** Each region's waveform differs a little, so switching region visibly changes the call. */
+const WAVE_SEED: Record<Region, number> = { au: 1, uk: 5, ie: 9 };
 const tel = (n: string) => `tel:${n.replace(/[^\d+]/g, '')}`;
 
 const Tag = panel ? 'div' : 'section';
@@ -76,7 +78,7 @@ const attrs = panel
               const sc = withRecording(s.id, r, s.script[r]); // real audio + timing once rendered
               const tid = `transcript-${s.id}-${r}`;
               return (
-                <div class={`r-${r}`} data-player data-duration={sc.duration} data-audio={sc.audio ?? ''}>
+                <div class={`r r-${r}`} data-player data-duration={sc.duration} data-audio={sc.audio ?? ''}>
                   <div class="border-b border-[var(--line)] px-4 pb-4 pt-5 sm:px-5">
                     <p class="text-[0.9375rem] text-[var(--fg-2)]">{sc.context}</p>
                     <div class="mt-4 flex items-center gap-4">
@@ -91,9 +93,9 @@ const attrs = panel
                       </button>
                       <div class="demo-scrub relative h-12 min-w-0 flex-1">
                         <div class="well absolute inset-0 flex items-center overflow-hidden px-3" aria-hidden="true">
-                          <Wave class="h-8 w-full justify-between text-[var(--fg-3)]" bars={56} seed={i * 13 + (r === 'uk' ? 5 : 1)} />
+                          <Wave class="h-8 w-full justify-between text-[var(--fg-3)]" bars={56} seed={i * 13 + WAVE_SEED[r]} />
                           <div class="demo-progress absolute inset-0 flex items-center px-3">
-                            <Wave class="h-8 w-full justify-between text-aqua" bars={56} seed={i * 13 + (r === 'uk' ? 5 : 1)} />
+                            <Wave class="h-8 w-full justify-between text-aqua" bars={56} seed={i * 13 + WAVE_SEED[r]} />
                           </div>
                         </div>
                         <input
@@ -159,6 +161,7 @@ const attrs = panel
             <Regional as="span" class="contents">
               <Fragment slot="au">{phone.au && <a href={tel(phone.au)} class="text-link font-mono tnum">{phone.au}</a>}</Fragment>
               <Fragment slot="uk">{phone.uk && <a href={tel(phone.uk)} class="text-link font-mono tnum">{phone.uk}</a>}</Fragment>
+              <Fragment slot="ie">{phone.ie && <a href={tel(phone.ie)} class="text-link font-mono tnum">{phone.ie}</a>}</Fragment>
             </Regional>
             {LINKS.demoCall && <a href={LINKS.demoCall} target="_blank" rel="noopener" class="text-link">Call from your browser</a>}
           </p>

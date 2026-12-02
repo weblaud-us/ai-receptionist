@@ -2,10 +2,11 @@
 import Button from '../components/Button.astro';
 import Logo from '../components/Logo.astro';
 import Base from '../layouts/Base.astro';
+import { same } from '../data/regions';
 import { BRAND } from '../data/site';
 
-const titles = { au: `Page not found | ${BRAND}`, uk: `Page not found | ${BRAND}` };
-const descriptions = { au: 'This page does not exist.', uk: 'This page does not exist.' };
+const titles = same(`Page not found | ${BRAND}`);
+const descriptions = same('This page does not exist.');
 ---
 <Base titles={titles} descriptions={descriptions} noindex>
   <main id="main" data-tone="dark" class="tone-dark glow grain flex min-h-dvh flex-col justify-center overflow-hidden">
@@ -16,6 +17,7 @@ const descriptions = { au: 'This page does not exist.', uk: 'This page does not 
       <div class="mt-10 flex flex-wrap gap-3">
         <Button href="/">Go to the front page</Button>
         <Button href="/uk/" variant="outline">UK site</Button>
+        <Button href="/ie/" variant="outline">Irish site</Button>
       </div>
     </div>
   </main>

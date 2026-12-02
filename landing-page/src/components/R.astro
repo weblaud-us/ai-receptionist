@@ -1,11 +1,14 @@
 ---
-/** Inline regional text: renders both variants; CSS shows the active region's one. */
-import type { Regional } from '../data/regions';
+/** Inline regional text: renders each distinct variant once; CSS shows the active region's one. */
+import { REGIONS, type Regional } from '../data/regions';
 
 interface Props {
   v: Regional<string | number>;
 }
 const { v } = Astro.props;
-const same = v.au === v.uk;
+// Regions that share a value share one span (class "r r-uk r-ie"), so equal copy isn't repeated.
+const groups = new Map<string | number, string[]>();
+for (const r of REGIONS) groups.set(v[r], [...(groups.get(v[r]) ?? []), r]);
+const same = groups.size === 1;
 ---
-{same ? <Fragment>{v.au}</Fragment> : <Fragment><span class="r-au">{v.au}</span><span class="r-uk">{v.uk}</span></Fragment>}
+{same ? <Fragment>{v.au}</Fragment> : [...groups].map(([text, rs]) => <span class:list={['r', ...rs.map((r) => `r-${r}`)]}>{text}</span>)}

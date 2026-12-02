@@ -1,6 +1,6 @@
 ---
 /**
- * The whole landing page; rendered once per region by src/pages/index.astro and src/pages/uk/index.astro.
+ * The whole landing page; rendered once per region by src/pages/index.astro, uk/index.astro and ie/index.astro.
  * The hero (headline + "Talk to Ava", or the sample calls when the live demo is off), how it works, the
  * sample calls, safety and patient data, the missed-call estimate, pricing, FAQ and one closing band.
  * Light bands carry the explaining in the middle; dark bands open and close. Detail lives in the FAQ
@@ -23,10 +23,12 @@ import { BRAND, WEB_DEMO } from '../data/site';
 const titles = {
   au: `${BRAND}: AI receptionist for Australian dental practices | Books the calls your desk misses`,
   uk: `${BRAND}: AI receptionist for UK dental practices | Books the calls your desk misses`,
+  ie: `${BRAND}: AI receptionist for Irish dental practices | Books the calls your desk misses`,
 };
 const descriptions = {
   au: "Answers busy lines, lunch breaks and after-hours calls in your practice's name, books consultations into Cliniko and flags implant and cosmetic leads. Calls never recorded. Hosted in Sydney.",
   uk: "Answers busy lines, lunch breaks and after-hours calls in your practice's name, books consultations into your practice diary and flags implant and cosmetic leads. Calls never recorded. Hosted in London.",
+  ie: "Answers busy lines, lunch breaks and after-hours calls in your practice's name, books consultations into your practice diary and flags implant and cosmetic leads. Calls never recorded. Hosted in the EU.",
 };
 ---
 <Base titles={titles} descriptions={descriptions}>

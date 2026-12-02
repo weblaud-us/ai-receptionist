@@ -28,8 +28,8 @@ export const PLANS: DentalPlan[] = [
     key: 'dental_essentials',
     name: 'Dental Essentials',
     tagline: 'Lunch-break, after-hours and busy-line cover for one practice',
-    monthly: { au: 549, uk: 279 },
-    setupFee: { au: 990, uk: 499 },
+    monthly: { au: 549, uk: 279, ie: 329 },
+    setupFee: { au: 990, uk: 499, ie: 599 },
     includedMinutes: 600,
     maxNumbers: 1,
     maxUsers: 3,
@@ -48,8 +48,8 @@ export const PLANS: DentalPlan[] = [
     key: 'dental_pro',
     name: 'Dental Pro',
     tagline: 'Up to three locations and priority support',
-    monthly: { au: 990, uk: 499 },
-    setupFee: { au: 1490, uk: 749 },
+    monthly: { au: 990, uk: 499, ie: 599 },
+    setupFee: { au: 1490, uk: 749, ie: 899 },
     includedMinutes: 1500,
     maxNumbers: 3,
     maxUsers: 8,
@@ -64,7 +64,7 @@ export const PLANS: DentalPlan[] = [
   },
 ];
 
-export const OVERAGE_PER_MIN: Regional<number> = { au: 0.39, uk: 0.2 };
+export const OVERAGE_PER_MIN: Regional<number> = { au: 0.39, uk: 0.2, ie: 0.24 };
 export const ANNUAL_MONTHS_CHARGED = 10;
 export const TRIAL = { days: 14, minutes: 50, cardRequired: true } as const;
 

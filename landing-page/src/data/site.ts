@@ -6,6 +6,7 @@ import {
   VITE_DASHBOARD_SIGNUP_URL,
   VITE_DEMO_CALL_URL,
   VITE_DEMO_PHONE_AU,
+  VITE_DEMO_PHONE_IE,
   VITE_DEMO_PHONE_UK,
   VITE_DPA_URL,
   VITE_GOOGLE_CLIENT_ID,
@@ -47,7 +48,7 @@ export const LINKS = {
   login: VITE_DASHBOARD_LOGIN_URL,
   demoCall: VITE_DEMO_CALL_URL,
   bookDemo: VITE_BOOK_DEMO_URL || VITE_DEMO_CALL_URL,
-  demoPhone: { au: VITE_DEMO_PHONE_AU, uk: VITE_DEMO_PHONE_UK } as Record<Region, string>,
+  demoPhone: { au: VITE_DEMO_PHONE_AU, uk: VITE_DEMO_PHONE_UK, ie: VITE_DEMO_PHONE_IE } as Record<Region, string>,
   // Our own /legal pages unless a build points one somewhere else.
   privacy: VITE_PRIVACY_URL || legalHref('privacy'),
   terms: VITE_TERMS_URL || legalHref('terms'),
@@ -84,7 +85,7 @@ export const NAV: { href: string; label: string }[] = [
 ];
 
 /** The fictional demo practices (AI-receptionist-1/scripts/seed_web_demo.py), as on the sample calls. */
-export const DEMO_PRACTICE = { au: REGION.au.practice.name, uk: REGION.uk.practice.name } as const;
+export const DEMO_PRACTICE = { au: REGION.au.practice.name, uk: REGION.uk.practice.name, ie: REGION.ie.practice.name } as const;
 
 /** Dashboard signup, preselecting the dental vertical, the country and (optionally) a plan. */
 export function signupUrl(region: Region, plan: PlanKey = 'dental_essentials'): string {

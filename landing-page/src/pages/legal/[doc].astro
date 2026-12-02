@@ -11,6 +11,7 @@ import Footer from '../../components/Footer.astro';
 import Logo from '../../components/Logo.astro';
 import Base from '../../layouts/Base.astro';
 import { API_URL, BRAND, LEGAL_DOCS, type LegalKey } from '../../data/site';
+import { same } from '../../data/regions';
 
 export function getStaticPaths() {
   return LEGAL_DOCS.map((d) => ({ params: { doc: d.key } }));
@@ -39,8 +40,8 @@ if (API_URL) {
 const title = doc?.title ?? meta.label.charAt(0).toUpperCase() + meta.label.slice(1);
 const updated = (iso: string) =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-const titles = { au: `${title} | ${BRAND}`, uk: `${title} | ${BRAND}` };
-const descriptions = { au: `${BRAND} ${meta.label}.`, uk: `${BRAND} ${meta.label}.` };
+const titles = same(`${title} | ${BRAND}`);
+const descriptions = same(`${BRAND} ${meta.label}.`);
 ---
 <Base titles={titles} descriptions={descriptions} path={`/legal/${key}`}>
   <main id="main" data-tone="light" class="tone-light bg-paper min-h-dvh">

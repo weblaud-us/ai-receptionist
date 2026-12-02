@@ -7,7 +7,7 @@
  * statistics.
  */
 import R from './R.astro';
-import { both } from '../data/regions';
+import { asRegional, both } from '../data/regions';
 import { LINKS, legalHref } from '../data/site';
 import { TRAINING_NOTE } from '../data/faq';
 
@@ -29,9 +29,12 @@ const tiles = [
   },
   {
     title: 'Honest about being AI',
-    body: both(
-      () => "Calls don't open with “I'm an AI”. Whenever a caller asks, she says she's the practice's AI assistant, and she never claims to be a person.",
-    ),
+    body: {
+      au: "Calls don't open with “I'm an AI”. Whenever a caller asks, she says she's the practice's AI assistant, and she never claims to be a person.",
+      uk: "Calls don't open with “I'm an AI”. Whenever a caller asks, she says she's the practice's AI assistant, and she never claims to be a person.",
+      // EU AI Act: Irish calls say it up front (AI-receptionist-1/core/compliance/ai_disclosure.py).
+      ie: "As EU law requires, every call opens by saying Ava is the practice's virtual assistant. She answers honestly whenever asked, and never claims to be a person.",
+    },
     icon: '<path d="M3.5 4.5h13v9h-7l-4 3v-3h-2z"/>',
   },
   {
@@ -42,18 +45,19 @@ const tiles = [
     icon: '<path d="M5 2.75h7l3 3v11.5H5z"/><path d="M8 9.5h4.5M8 12.5h4.5"/>',
   },
   {
-    title: both((_, f) => `Patient data stays in ${f.hosting.city}`),
+    title: both((_, f) => `Patient data stays in ${f.hosting.short}`),
     body: both(
       (_, f) =>
-        `The database, transcripts and servers are in AWS ${f.hosting.city}; speech and language models run where each provider hosts them. Transcripts and patient notes are encrypted at rest.`,
+        `The database, transcripts and servers are in ${f.hosting.detail}; speech and language models run where each provider hosts them. Transcripts and patient notes are encrypted at rest.`,
     ),
     icon: '<path d="M10 17.25s5.5-5 5.5-9.25a5.5 5.5 0 0 0-11 0c0 4.25 5.5 9.25 5.5 9.25z"/><circle cx="10" cy="8" r="2"/>',
   },
   {
-    title: { au: 'Built to the Privacy Act', uk: 'Built to UK GDPR' },
+    title: { au: 'Built to the Privacy Act', uk: 'Built to UK GDPR', ie: 'Built to the GDPR' },
     body: {
       au: 'Built to the Privacy Act 1988 and the Australian Privacy Principles. Your practice is the data controller; we act as your processor under a data processing agreement.',
       uk: 'Health data is treated as special category data under Article 9. Your practice is the data controller; we act as your processor under a data processing agreement.',
+      ie: 'Health data is treated as special category data under Article 9 of the GDPR. Your practice is the data controller; we act as your processor under a data processing agreement.',
     },
     icon: '<path d="M10 2.5 16 5v5c0 3.5-2.6 6.3-6 7.5-3.4-1.2-6-4-6-7.5V5z"/><path d="m7.5 10 2 2 3.5-4"/>',
   },
@@ -64,7 +68,6 @@ const links = [
   { label: 'Data processing agreement', href: LINKS.dpa },
   { label: 'Privacy policy', href: LINKS.privacy },
 ];
-const asRegional = (v: string | { au: string; uk: string }) => (typeof v === 'string' ? { au: v, uk: v } : v);
 ---
 <section id="safety" data-tone="light" data-orb="light" class="tone-light bg-paper" aria-labelledby="safety-title">
   <div class="container-page section-pad">
@@ -79,7 +82,7 @@ const asRegional = (v: string | { au: string; uk: string }) => (typeof v === 'st
         tiles.map((t) => (
           <li class="bg-surface p-6 sm:p-7" data-reveal>
             <svg class="text-teal" width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" set:html={t.icon} />
-            <h3 class="h3 mt-5"><R v={asRegional(t.title)} /></h3>
+            <h3 class="h3 mt-5"><R v={asRegional<string>(t.title)} /></h3>
             <p class="mt-2.5 text-[1rem] leading-relaxed text-slate"><R v={t.body} /></p>
           </li>
         ))

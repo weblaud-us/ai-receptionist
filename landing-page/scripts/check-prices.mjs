@@ -48,7 +48,7 @@ const flatDict = (body) => Object.fromEntries([...body.matchAll(/"(\w+)"\s*:\s*(
 const priceBook = block(plansPy, 'PRICE_BOOK');
 const setupFees = block(plansPy, 'DENTAL_SETUP_FEES');
 const overage = flatDict(block(plansPy, 'OVERAGE_PER_MIN'));
-const currency = { au: 'AUD', uk: 'GBP' };
+const currency = { au: 'AUD', uk: 'GBP', ie: 'EUR' };
 
 for (const plan of PLANS) {
   const fees = dictFor(setupFees, plan.key);
@@ -75,4 +75,4 @@ if (problems.length) {
   console.error('Update landing-page/src/data/plans.ts (or the backend) so both match.');
   process.exit(1);
 }
-console.log(`✓ Landing-page prices match plans.py (${PLANS.length} dental plans, AUD and GBP, trial ${TRIAL.days} days).`);
+console.log(`✓ Landing-page prices match plans.py (${PLANS.length} dental plans, AUD, GBP and EUR, trial ${TRIAL.days} days).`);

@@ -2,12 +2,14 @@
 Real audio for the landing page's sample calls ("Hear it handle real dental calls"), in the voice the
 agent really uses, so visitors who don't want to use a microphone still hear it.
 
-    uv run python -m scripts.render_sample_calls                    # every scenario, AU and UK
+    uv run python -m scripts.render_sample_calls                    # every scenario, AU, UK and Ireland
+    uv run python -m scripts.render_sample_calls --region ie        # only the Irish calls
     uv run python -m scripts.render_sample_calls --only emergency --patient-au <voice id>
 
 Reads the scripts in landing-page/src/data/scenarios.ts. Agent lines use the platform's voice for that
-country (Cartesia: CARTESIA_VOICE_ID_AU / _GB with CARTESIA_MODEL); patient lines use a second,
-contrasting voice (--patient-au / --patient-gb, else another library voice with the same accent).
+country (Cartesia: CARTESIA_VOICE_ID_AU / _GB with CARTESIA_MODEL; Ireland uses the British one, as
+Irish practices do); patient lines use a second, contrasting voice (--patient-au / --patient-gb /
+--patient-ie, else another library voice with the same accent; Irish callers default to the UK caller).
 System-only scenarios (the text-back one) have nothing to say and are skipped.
 
 Writes, per scenario and region:
@@ -42,7 +44,7 @@ REPO = Path(__file__).resolve().parents[2]
 SCENARIOS_TS = REPO / "landing-page" / "src" / "data" / "scenarios.ts"
 OUT = REPO / "landing-page" / "public" / "audio"
 TIMINGS = REPO / "landing-page" / "src" / "data" / "recordings"
-REGION_COUNTRY = {"au": "AU", "uk": "GB"}
+REGION_COUNTRY = {"au": "AU", "uk": "GB", "ie": "IE"}
 GAP_S = 0.35            # breath between turns
 TAIL_S = 0.8
 
@@ -61,17 +63,19 @@ def _unescape(s: str) -> str:
 
 
 def parse_scenarios(source: str) -> Dict[str, Dict[str, List[Line]]]:
-    """{scenario id: {"au": [lines], "uk": [lines]}} from scenarios.ts (lines only, not the trace)."""
+    """{scenario id: {"au": [lines], "uk": [lines], "ie": [lines]}} from scenarios.ts (lines only, not the
+    trace). Each region's script runs from its `<region>: {` to the next region's (or the scenario's end)."""
     out: Dict[str, Dict[str, List[Line]]] = {}
     starts = [(m.start(), m.group(1)) for m in re.finditer(r"\n    id: '([\w-]+)'", source)]
     for i, (pos, sid) in enumerate(starts):
         chunk = source[pos: starts[i + 1][0] if i + 1 < len(starts) else len(source)]
-        au, uk = chunk.find("\n      au: {"), chunk.find("\n      uk: {")
-        if au < 0 or uk < 0:
+        found = sorted((at, r) for r in REGION_COUNTRY if (at := chunk.find(f"\n      {r}: {{")) >= 0)
+        if not found:
             continue
-        regions = {"au": chunk[au:uk], "uk": chunk[uk:]}
-        out[sid] = {r: [Line(float(m.group(1)), m.group(2), _unescape(m.group(4))) for m in _LINE.finditer(body)]
-                    for r, body in regions.items()}
+        bounds = [at for at, _ in found[1:]] + [len(chunk)]
+        out[sid] = {r: [Line(float(m.group(1)), m.group(2), _unescape(m.group(4)))
+                        for m in _LINE.finditer(chunk[at:end])]
+                    for (at, r), end in zip(found, bounds)}
     return out
 
 
@@ -119,7 +123,7 @@ async def patient_voice(cc: str, agent_voice: str, given: str) -> str:
         if v["voice_id"] != agent_voice and v.get("accent") == CARTESIA_ACCENT[cc]:
             return v["voice_id"]
     raise SystemExit(f"No second {CARTESIA_ACCENT[cc]} voice in Cartesia's library: "
-                     f"pass --patient-{'au' if cc == 'AU' else 'gb'}")
+                     f"pass --patient-{cc.lower()}")
 
 
 async def render(sid: str, region: str, lines: List[Line], patient: str, client: httpx.AsyncClient) -> Optional[Path]:
@@ -160,6 +164,8 @@ async def main() -> None:
     parser.add_argument("--only", default="", help="comma-separated scenario ids")
     parser.add_argument("--patient-au", default="", help="Cartesia voice id for AU callers")
     parser.add_argument("--patient-gb", default="", help="Cartesia voice id for UK callers")
+    parser.add_argument("--patient-ie", default="", help="Cartesia voice id for Irish callers (default: the UK one)")
+    parser.add_argument("--region", default="", help="comma-separated regions to render (au, uk, ie); default all")
     args = parser.parse_args()
     if not settings.CARTESIA_API_KEY:
         sys.exit("Set CARTESIA_API_KEY (and CARTESIA_VOICE_ID_AU / _GB) in .env first")
@@ -170,13 +176,19 @@ async def main() -> None:
     only = {s.strip() for s in args.only.split(",") if s.strip()}
     if not shutil.which("ffmpeg"):
         print("ffmpeg not found: writing WAV files (larger). Install ffmpeg for MP3.")
+    regions_wanted = {r.strip().lower() for r in args.region.split(",") if r.strip()} or set(REGION_COUNTRY)
+    if unknown := regions_wanted - set(REGION_COUNTRY):
+        sys.exit(f"Unknown region(s): {', '.join(sorted(unknown))} (use au, uk, ie)")
     patients = {"AU": await patient_voice("AU", default_voice(PROVIDER, "AU"), args.patient_au),
                 "GB": await patient_voice("GB", default_voice(PROVIDER, "GB"), args.patient_gb)}
+    patients["IE"] = args.patient_ie or patients["GB"]
     async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=5.0)) as client:
         for sid, regions in scenarios.items():
             if only and sid not in only:
                 continue
             for region, lines in regions.items():
+                if region not in regions_wanted:
+                    continue
                 await render(sid, region, lines, patients[REGION_COUNTRY[region]], client)
     print("\nRebuild the landing page: the sample calls now play these files, in step with their transcripts.")
 

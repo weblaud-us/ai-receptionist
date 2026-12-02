@@ -24,7 +24,7 @@ const STATUS_STYLE: Record<DemoLeadStatus, string> = {
   qualified: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300',
   not_a_fit: 'bg-muted text-muted-foreground',
 }
-const REGION_LABEL: Record<string, string> = { au: 'Australia', uk: 'United Kingdom' }
+const REGION_LABEL: Record<string, string> = { au: 'Australia', uk: 'United Kingdom', ie: 'Ireland' }
 const DAYS = [
   { value: '30', label: 'Last 30 days' },
   { value: '90', label: 'Last 90 days' },
