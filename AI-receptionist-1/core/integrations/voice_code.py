@@ -20,7 +20,8 @@ from core.phone import digits, mask_phone
 logger = logging.getLogger(__name__)
 
 # Amazon Polly voices Twilio offers, matched to the practice's country.
-_VOICES = {"AU": ("Polly.Olivia-Neural", "en-AU"), "GB": ("Polly.Amy-Neural", "en-GB")}
+_VOICES = {"AU": ("Polly.Olivia-Neural", "en-AU"), "GB": ("Polly.Amy-Neural", "en-GB"),
+           "IE": ("Polly.Niamh-Neural", "en-IE")}
 _DEFAULT_VOICE = ("Polly.Joanna-Neural", "en-US")
 
 

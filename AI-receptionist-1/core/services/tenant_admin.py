@@ -46,7 +46,8 @@ async def unique_slug(name: str) -> str:
 
 # Regional English for speech-to-text and the voice (⚠ VERIFY Deepgram Nova-3 still lists these codes).
 # Only applied when a business is created; existing businesses keep what they have.
-LOCALE_FOR_COUNTRY = {"AU": "en-AU", "GB": "en-GB"}
+# Ireland gets British English: the nearest regional English the speech and voice vendors list.
+LOCALE_FOR_COUNTRY = {"AU": "en-AU", "GB": "en-GB", "IE": "en-GB"}
 
 
 def _apply_locale_defaults(doc: Dict[str, Any]) -> None:
@@ -62,12 +63,12 @@ def _apply_locale_defaults(doc: Dict[str, Any]) -> None:
 
 
 def check_dental_country(vertical: str, country: str) -> None:
-    """Dental practices are AU or UK only: the triage track, emergency numbers (000 / 999 / 111),
-    health-fund and NHS rules are written for those two. ValueError → 422."""
+    """Dental practices are in AU, the UK or Ireland only: the triage track, emergency numbers
+    (000 / 999 / 111 / 112), health-fund, NHS, medical card and PRSI rules are written for those. ValueError → 422."""
     from core.prompts.verticals.dental import DENTAL_COUNTRIES
 
     if vertical == "dental" and (country or "").upper() not in DENTAL_COUNTRIES:
-        raise ValueError("Dental practices must be in Australia (AU) or the United Kingdom (GB)")
+        raise ValueError("Dental practices must be in Australia (AU), the United Kingdom (GB) or Ireland (IE)")
 
 
 def default_hours_for(vertical: str) -> List[HoursEntry]:

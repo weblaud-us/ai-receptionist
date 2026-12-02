@@ -1,20 +1,33 @@
 """
-Dental vertical: private and mixed cosmetic and implant practices in Australia and the UK.
+Dental vertical: private and mixed cosmetic and implant practices in Australia, the UK and Ireland.
 
 The assistant covers the calls reception can't take (busy, lunch break, closed). Four tracks:
 emergencies, high-value cosmetic and implant enquiries, routine visits, and NHS-or-private
 (UK). `rules` is the same for every dental tenant, so the prompt cache keeps working.
-Country-specific lines (NHS, HICAPS) go in `facts`, which is per tenant.
+Country-specific lines (NHS, HICAPS, medical card and PRSI) go in `facts`, which is per tenant.
 """
 
 from core.prompts.verticals import ALWAYS, SCHEDULING_TOOLS, VerticalSpec, _labels
 from core.tenancy.models import TenantConfig
 
 DENTAL_TOOLS = ("triage_dental_emergency", "qualify_cosmetic_lead", "join_waitlist")
-DENTAL_COUNTRIES = ("AU", "GB")     # the dental vertical is built for these two; signup and settings enforce it
+# The countries the dental vertical is built for (emergency numbers, public schemes); signup and settings
+# enforce it. Ireland added 2026-12-02 (pilot): English, but EU, so calls say they're an AI up front.
+DENTAL_COUNTRIES = ("AU", "GB", "IE")
 # The kind of practice, picked at signup (dashboard: packages/shared/src/lib/dental.ts) → the country it
-# applies to ("" = both). "mixed_nhs" also switches on DentalSettings.accepts_nhs.
-PRACTICE_TYPES = {"private": "", "mixed_nhs": "GB", "mixed_public": "AU", "implant_cosmetic": "", "specialist": ""}
+# applies to ("" = all). "mixed_nhs" also switches on DentalSettings.accepts_nhs; "mixed_ie" switches on
+# accepts_medical_card and accepts_prsi.
+PRACTICE_TYPES = {"private": "", "mixed_nhs": "GB", "mixed_public": "AU", "mixed_ie": "IE",
+                  "implant_cosmetic": "", "specialist": ""}
+
+
+def practice_type_defaults(practice_type: str) -> dict:
+    """The DentalSettings flags a practice type implies when it's picked (signup, onboarding)."""
+    if practice_type == "mixed_nhs":
+        return {"accepts_nhs": True}
+    if practice_type == "mixed_ie":
+        return {"accepts_medical_card": True, "accepts_prsi": True}
+    return {}
 
 # ⚖ Audit P0-12: the red-flag track says "call the emergency number in the facts". These lines make
 # that number unambiguous, and separate life-threatening emergencies from after-hours advice.
@@ -28,6 +41,12 @@ EMERGENCY_LINES = {
            "won't stop, a serious injury): call 999 or go to A&E.",
            "- Urgent dental advice when the practice is closed and it isn't life-threatening: NHS 111 "
            "(call 111)."),
+    # ⚠ VERIFY: Ireland has no national dental advice line like NHS 111; out of hours, the HSE points people
+    # to their local GP out-of-hours service (Caredoc, SouthDoc, ShannonDoc, …) or an emergency department.
+    "IE": ("- Life-threatening emergency (swelling that affects breathing, swallowing or an eye, bleeding that "
+           "won't stop, a serious injury): call 112 or 999, or go to the nearest hospital emergency department.",
+           "- Urgent advice when the practice is closed and it isn't life-threatening: the local GP out-of-hours "
+           "service."),
 }
 
 RULES = """# Dental practice rules
@@ -143,6 +162,18 @@ def _facts(t: TenantConfig) -> str:
         else:
             lines.append("- Health funds: no on-the-spot claiming; patients pay and claim from their fund "
                          "afterwards. Never estimate a rebate.")
+    if country == "IE":
+        if d.accepts_medical_card:
+            lines.append("- Medical card: the practice treats medical card holders under the Dental Treatment "
+                         "Services Scheme (DTSS). The team confirms what the scheme covers for them.")
+        else:
+            lines.append("- Medical card: the practice doesn't treat patients under the medical card scheme (DTSS). "
+                         "If a caller asks, say so kindly and offer a private appointment.")
+        if d.accepts_prsi:
+            lines.append("- PRSI: the practice offers the PRSI Dental Treatment Benefit (an exam and a cleaning "
+                         "for people with enough PRSI contributions). The team checks eligibility; never promise it.")
+        lines.append("- Health insurance: patients usually pay and claim from their insurer afterwards. Never "
+                     "estimate what an insurer pays back.")
     if d.finance_available:
         lines.append("- Payment plans or treatment finance are available; the treatment coordinator explains "
                      "the options at the consultation.")

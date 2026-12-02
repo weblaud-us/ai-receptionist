@@ -68,7 +68,7 @@ const TIMEFRAME_LABEL: Record<string, string> = {
 const PATIENT_LABEL: Record<string, string> = { new: 'New patient', existing: 'Existing patient' }
 
 function fundingLabel(v: Lead['funding_interest'], country: string): string | null {
-  const fund = country === 'GB' ? 'insurance / dental plan' : 'health fund'
+  const fund = country === 'GB' ? 'insurance / dental plan' : country === 'IE' ? 'insurance / PRSI / medical card' : 'health fund'
   if (v === 'health_fund') return `Asking about ${fund}`
   if (v === 'finance') return 'Asking about payment plans'
   if (v === 'both') return `Asking about ${fund} & payment plans`

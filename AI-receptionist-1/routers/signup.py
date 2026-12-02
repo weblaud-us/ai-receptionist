@@ -132,12 +132,12 @@ async def signup(body: SignupBody, request: Request, response: Response):
         raise HTTPException(422, str(e))
     extra_dental = {}
     if body.vertical == "dental" and body.practice_type:
-        from core.prompts.verticals.dental import PRACTICE_TYPES
+        from core.prompts.verticals.dental import PRACTICE_TYPES, practice_type_defaults
 
         only_in = PRACTICE_TYPES.get(body.practice_type)
         if only_in is None or (only_in and only_in != country):
             raise HTTPException(422, "Choose a type of practice from the list")
-        extra_dental = {"dental": {"practice_type": body.practice_type, "accepts_nhs": body.practice_type == "mixed_nhs"}}
+        extra_dental = {"dental": {"practice_type": body.practice_type, **practice_type_defaults(body.practice_type)}}
     billing = {"plan": plan.key, "interval": body.interval}
     status = "incomplete"
     if not settings.billing_enabled:

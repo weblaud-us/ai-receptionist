@@ -21,7 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@receptionist/shared/c
 import { Textarea } from '@receptionist/shared/components/ui/textarea'
 import { API_BASE } from '@receptionist/shared/lib/api'
 import { titleCase } from '@receptionist/shared/lib/format'
-import { practiceTypesFor } from '@receptionist/shared/lib/dental'
+import { practiceTypeDefaults, practiceTypesFor } from '@receptionist/shared/lib/dental'
 import { useSystem } from '@/lib/hooks'
 import { useCtx, useTenant } from '@/lib/tenant'
 import { CURRENCIES, TIMEZONES } from '@/lib/tenant-format'
@@ -36,9 +36,9 @@ type Draft = Pick<Tenant, 'name' | 'description' | 'phone' | 'website' | 'addres
 
 const CONFIRMATION_DEFAULTS = { enabled: false, window: '10:00-18:00', only_without_whatsapp: true }
 const ESCALATION_DEFAULTS = { enabled: false, on_call: [], ack_minutes: 10 }
-const DENTAL_DEFAULTS = { practice_type: '', accepts_nhs: false, accepts_new_nhs_patients: false, accepts_private_health_funds: false, finance_available: false }
+const DENTAL_DEFAULTS = { practice_type: '', accepts_nhs: false, accepts_new_nhs_patients: false, accepts_private_health_funds: false, accepts_medical_card: false, accepts_prsi: false, finance_available: false }
 const RECOVERY_DEFAULTS = { enabled: false, template: '', channel: 'sms' as const }
-const ENTITY_DEFAULTS = { registered_name: '', abn: '', company_number: '' }
+const ENTITY_DEFAULTS = { registered_name: '', abn: '', company_number: '', cro_number: '' }
 
 const CHANNELS = [{ key: 'sms', label: 'Text' }, { key: 'email', label: 'E-mail' }, { key: 'whatsapp', label: 'WhatsApp' }]
 /** Without SMS on the platform, an alert set to "Text" is delivered by e-mail instead. */
@@ -104,7 +104,7 @@ function DentalCard({ draft, set, country, sms }: { draft: Draft; set: (p: Parti
         <Field label="Type of practice" className="md:col-span-2 md:max-w-sm">
           <SimpleSelect value={d.practice_type ?? ''} placeholder="Pick one"
             options={withCurrentType(d.practice_type ?? '', country)}
-            onChange={(v) => set({ dental: { ...d, practice_type: v, ...(v === 'mixed_nhs' ? { accepts_nhs: true } : {}) } })} />
+            onChange={(v) => set({ dental: { ...d, practice_type: v, ...practiceTypeDefaults(v) } })} />
         </Field>
         <div className="space-y-2">
           <div className="text-sm font-medium">Payments and funding</div>
@@ -118,6 +118,14 @@ function DentalCard({ draft, set, country, sms }: { draft: Draft; set: (p: Parti
           )}
           {country === 'AU' && toggle('HICAPS on-the-spot health fund claims', d.accepts_private_health_funds,
             (v) => set({ dental: { ...d, accepts_private_health_funds: v } }))}
+          {country === 'IE' && (
+            <>
+              {toggle('We treat medical card patients (DTSS)', !!d.accepts_medical_card,
+                (v) => set({ dental: { ...d, accepts_medical_card: v } }))}
+              {toggle('We offer the PRSI Dental Treatment Benefit', !!d.accepts_prsi,
+                (v) => set({ dental: { ...d, accepts_prsi: v } }))}
+            </>
+          )}
           {toggle('Payment plans or treatment finance', d.finance_available, (v) => set({ dental: { ...d, finance_available: v } }))}
         </div>
         {sms && <div className="space-y-2 md:col-span-2">
@@ -139,6 +147,10 @@ function DentalCard({ draft, set, country, sms }: { draft: Draft; set: (p: Parti
           {country === 'GB' ? (
             <Field label="Companies House number" hint="8 characters, e.g. 01234567 (empty if you're a sole trader)">
               <Input value={e.company_number} onChange={(ev) => set({ legal_entity: { ...e, company_number: ev.target.value } })} />
+            </Field>
+          ) : country === 'IE' ? (
+            <Field label="CRO number" hint="Your Companies Registration Office number, e.g. 123456 (empty if you're a sole trader)">
+              <Input value={e.cro_number ?? ''} onChange={(ev) => set({ legal_entity: { ...e, cro_number: ev.target.value } })} />
             </Field>
           ) : (
             <Field label="ABN" hint="Your 11-digit Australian Business Number">

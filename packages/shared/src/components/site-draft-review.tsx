@@ -7,6 +7,7 @@ import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
 import { COUNTRIES, CURRENCIES, TIMEZONES } from '../lib/format'
+import { currencyFor, defaultTimezone } from '../lib/dental'
 import { priceAmount, type DraftFaq, type DraftProfile, type DraftService, type SiteDraft } from '../lib/site-import'
 
 function Section({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
@@ -89,7 +90,8 @@ export function SiteDraftReview({
             <Field label="State / region"><Input value={p.address.region} onChange={(e) => setAddress({ region: e.target.value })} /></Field>
             <Field label="Postcode"><Input value={p.address.postal} onChange={(e) => setAddress({ postal: e.target.value })} /></Field>
             <Field label="Country">
-              <SimpleSelect value={p.country} placeholder="Pick a country" onChange={(v) => setProfile({ country: v })}
+              <SimpleSelect value={p.country} placeholder="Pick a country"
+                onChange={(v) => setProfile({ country: v, timezone: defaultTimezone(v), currency: currencyFor(v) })}
                 options={withCurrent(p.country, COUNTRIES.map(([c]) => c)).map((c) => ({
                   value: c, label: COUNTRIES.find(([k]) => k === c)?.[1] ?? c,
                 }))} />

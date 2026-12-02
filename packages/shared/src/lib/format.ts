@@ -106,14 +106,14 @@ export function isValidPhone(normalized: string): boolean {
   return /^\+[1-9]\d{7,14}$/.test(normalized)
 }
 
-/** Timezones offered when a business is created or edited: LaudLine serves Australia and the UK only.
+/** Timezones offered when a business is created or edited: LaudLine serves Australia, the UK and Ireland.
  *  Forms still show a record's own value when it isn't in the list. */
 export const TIMEZONES = [
   'Australia/Sydney', 'Australia/Melbourne', 'Australia/Brisbane', 'Australia/Adelaide', 'Australia/Perth',
-  'Australia/Hobart', 'Australia/Darwin', 'Europe/London',
+  'Australia/Hobart', 'Australia/Darwin', 'Europe/London', 'Europe/Dublin',
 ]
 
-export const CURRENCIES = ['AUD', 'GBP']
+export const CURRENCIES = ['AUD', 'GBP', 'EUR']
 
 /** ISO countries offered on business forms (code + name). */
-export const COUNTRIES = [['AU', 'Australia'], ['GB', 'United Kingdom']] as const
+export const COUNTRIES = [['AU', 'Australia'], ['GB', 'United Kingdom'], ['IE', 'Ireland']] as const

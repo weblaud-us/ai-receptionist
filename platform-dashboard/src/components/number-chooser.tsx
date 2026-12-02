@@ -72,7 +72,7 @@ function BuyTab({ value, onChange, defaultCountry }: { value: NumberChoice; onCh
         <Field label="Country">
           <SimpleSelect value={country} onChange={setCountry} options={COUNTRIES.map(([c, name]) => ({ value: c, label: name }))} />
         </Field>
-        <Field label="Area code"><Input value={areaCode} inputMode="numeric" placeholder={country === 'GB' ? '20' : '2'} onChange={(e) => setAreaCode(e.target.value.replace(/\D/g, ''))} /></Field>
+        <Field label="Area code"><Input value={areaCode} inputMode="numeric" placeholder={{ GB: '20', IE: '1' }[country] ?? '2'} onChange={(e) => setAreaCode(e.target.value.replace(/\D/g, ''))} /></Field>
         <Field label="Contains (optional)"><Input value={contains} placeholder="e.g. 2000" onChange={(e) => setContains(e.target.value.replace(/[^\d*]/g, ''))} /></Field>
         <Button variant="outline" onClick={() => setSearch({ country, area_code: areaCode, contains })} disabled={q.isFetching}>
           {q.isFetching ? <Loader2 className="animate-spin" /> : <Search />} Search

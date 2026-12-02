@@ -26,12 +26,13 @@ def _sms_on(monkeypatch):
 
 SYD = "Australia/Sydney"
 LDN = "Europe/London"
+DUB = "Europe/Dublin"
 CALLER = "+61412345678"
 
 
 def _tenant(tenant_id="ten_dent", *, country="AU", tz=SYD, vertical="dental", **kw) -> TenantConfig:
     return TenantConfig(_id=tenant_id, name="Harbour Smiles", slug=tenant_id.replace("_", "-"), vertical=vertical,
-                        country=country, timezone=tz, currency="AUD" if country == "AU" else "GBP",
+                        country=country, timezone=tz, currency={"AU": "AUD", "IE": "EUR"}.get(country, "GBP"),
                         hours=[HoursEntry(dow=d, open="09:00", close="17:00") for d in range(5)], **kw)
 
 
@@ -84,7 +85,7 @@ async def test_dental_tools_are_unknown_outside_the_vertical(db):
 
 # ── Emergency triage ─────────────────────────────────────
 
-@pytest.mark.parametrize("country,tz,number", [("AU", SYD, "000"), ("GB", LDN, "999")])
+@pytest.mark.parametrize("country,tz,number", [("AU", SYD, "000"), ("GB", LDN, "999"), ("IE", DUB, "112")])
 async def test_red_flag_returns_the_local_emergency_number_and_alerts_the_practice(db, sent, country, tz, number):
     t = _tenant(country=country, tz=tz, **_owner())
     r = await _call(_ctx(t), "triage_dental_emergency",
@@ -121,6 +122,14 @@ async def test_urgent_problem_is_same_day_and_gb_closed_practice_mentions_nhs_11
     assert "NHS 111" in r["message"]
     lead = await Repos(db, gb.id).leads.find_one({"_id": r["lead_id"]})
     assert lead["urgency"] == "today" and "emergency_number" not in r
+
+
+async def test_ie_closed_practice_mentions_the_gp_out_of_hours_service(db):
+    ie = _tenant("ten_ie", country="IE", tz=DUB)
+    night = datetime(2026, 11, 23, 21, 0, tzinfo=ZoneInfo(DUB)).astimezone(timezone.utc)
+    r = await _call(_ctx(ie, now=night), "triage_dental_emergency",
+                    {"symptom_summary": "bad toothache", "severity_level": "urgent", "swelling_or_bleeding_red_flag": False})
+    assert "GP out-of-hours service" in r["message"] and "111" not in r["message"] and "Healthdirect" not in r["message"]
 
 
 async def test_triage_needs_a_summary_and_a_number_unless_life_threatening(db):

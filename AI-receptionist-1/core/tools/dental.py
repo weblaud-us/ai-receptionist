@@ -180,6 +180,8 @@ async def triage_dental_emergency(ctx: "ToolContext", args: Dict[str, Any]) -> D
             elif country == "AU":
                 guidance += (" While the practice is closed they can also call Healthdirect on 1800 022 222 "
                              "for health advice.")
+            elif country == "IE":
+                guidance += " While the practice is closed they can also contact their local GP out-of-hours service."
     else:
         escalation = "routine"
         guidance = "Saved. Offer the next available appointment with check_availability."

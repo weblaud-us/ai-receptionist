@@ -48,6 +48,8 @@ def test_default_voice_is_accent_matched_per_provider(monkeypatch):
     assert default_voice("cartesia", "AU") == ""                       # Cartesia's own default
     assert default_voice("deepgram", "AU") == "flux-hannah-en"   # no AU pick: the platform's Deepgram voice
     assert default_voice("deepgram", "GB") == "flux-kit-en"
+    assert default_voice("deepgram", "IE") == "flux-kit-en"            # Ireland borrows the British voice
+    assert default_voice("cartesia", "ie") == "ca-gb"
     assert default_voice("deepgram", "US") == "flux-hannah-en"
     assert default_voice("kokoro", "AU") == ""
 

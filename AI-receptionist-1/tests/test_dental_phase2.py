@@ -166,6 +166,9 @@ def test_abn_and_companies_house_numbers_are_validated():
         LegalEntity(abn="12345678901")
     with pytest.raises(ValueError):
         LegalEntity(company_number="ABC")
+    assert LegalEntity(cro_number=" 123 456 ").cro_number == "123456"          # Ireland
+    with pytest.raises(ValueError):
+        LegalEntity(cro_number="IE123")
 
 
 # ── Missed-call recovery ─────────────────────────────────

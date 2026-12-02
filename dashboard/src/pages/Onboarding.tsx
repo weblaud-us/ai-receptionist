@@ -16,7 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@rece
 import { Input } from '@receptionist/shared/components/ui/input'
 import { Textarea } from '@receptionist/shared/components/ui/textarea'
 import { isValidPhone, normalizePhone } from '@receptionist/shared/lib/format'
-import { DENTAL_COUNTRIES, practiceTypesFor } from '@receptionist/shared/lib/dental'
+import { DENTAL_COUNTRIES, practiceTypeDefaults, practiceTypesFor } from '@receptionist/shared/lib/dental'
 import { useCtx } from '@/lib/tenant'
 import { TIMEZONES } from '@/lib/tenant-format'
 import { useOnboarding, useServiceMutations, useServices, useSiteImport, useUpdateSettings, useVerticals } from '@/lib/tenant-hooks'
@@ -227,7 +227,7 @@ function TypeStep({ onNext }: { onNext: () => void }) {
           save.mutate({
             dental: {
               accepts_nhs: false, accepts_new_nhs_patients: false, accepts_private_health_funds: false, finance_available: false,
-              ...d, practice_type: practiceType, ...(practiceType === 'mixed_nhs' ? { accepts_nhs: true } : {}),
+              ...d, practice_type: practiceType, ...practiceTypeDefaults(practiceType),
             },
           }, { onSuccess: next })
         }}>

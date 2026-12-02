@@ -28,13 +28,13 @@ const PROVIDERS: Record<PmsProvider, { name: string; market: string; keyLabel: s
 /**
  * A dental practice's own diary (PMS). When connected, the assistant books straight into it, so the
  * front desk never re-types a booking. Cliniko is listed first for Australian practices and Dentally
- * first for UK practices.
+ * first for UK and Irish practices.
  */
 export function PmsCard({ status, country }: { status: IntegrationsStatus['pms']; country: string }) {
   const { can } = useTenant()
   const pms = usePms()
   const [key, setKey] = useState('')
-  const order: PmsProvider[] = country === 'GB' ? ['dentally', 'cliniko'] : ['cliniko', 'dentally']
+  const order: PmsProvider[] = country === 'GB' || country === 'IE' ? ['dentally', 'cliniko'] : ['cliniko', 'dentally']
   const offered = order.filter((p) => status?.available[p])
   const [choice, setChoice] = useState<PmsProvider>(offered[0] ?? 'cliniko')
   if (!status) return null

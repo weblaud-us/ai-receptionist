@@ -117,11 +117,30 @@ def test_dental_prompt_tracks_guardrails_and_country_facts():
     assert get_vertical("dental").keyterms[0] == "Invisalign"
 
 
-def test_dental_practices_must_be_au_or_gb():
+def test_irish_dental_prompt_has_112_and_the_medical_card_and_prsi_lines():
+    ie = build_voice_prompt(_tenant(vertical="dental", country="IE", timezone="Europe/Dublin",
+                                    dental={"accepts_medical_card": True, "accepts_prsi": True}), now=NOW)
+    assert "call 112 or 999" in ie and "GP out-of-hours service" in ie and "Emergency number here: 112" in ie
+    assert "treats medical card holders" in ie and "PRSI Dental Treatment Benefit" in ie
+    assert "- NHS:" not in ie and "HICAPS" not in ie and "Healthdirect" not in ie and "A&E" not in ie
+    private = build_voice_prompt(_tenant(vertical="dental", country="IE", timezone="Europe/Dublin"), now=NOW)
+    assert "doesn't treat patients under the medical card scheme" in private and "PRSI Dental" not in private
+
+
+def test_irish_practice_says_its_a_virtual_assistant_up_front_but_uk_doesnt():
+    # EU AI Act (core/compliance/ai_disclosure.py): Ireland is in the EU, the UK isn't.
+    ie = _tenant(name="Liffey Dental", vertical="dental", country="IE", timezone="Europe/Dublin").greeting_text()
+    gb = _tenant(name="Thames Dental", vertical="dental", country="GB", timezone="Europe/London").greeting_text()
+    assert "virtual assistant" in ie and "transcribed" in ie
+    assert "virtual assistant" not in gb and "transcribed" in gb
+
+
+def test_dental_practices_must_be_au_gb_or_ie():
     from core.services.tenant_admin import check_dental_country
 
     check_dental_country("dental", "au")
     check_dental_country("dental", "GB")
+    check_dental_country("dental", "ie")
     check_dental_country("salon", "US")                    # other verticals: any country
     with pytest.raises(ValueError, match="Australia"):
         check_dental_country("dental", "US")

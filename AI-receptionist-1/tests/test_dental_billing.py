@@ -111,6 +111,25 @@ async def test_dental_signup_stores_the_type_of_practice(db, client, monkeypatch
     assert doc["dental"]["practice_type"] == "implant_cosmetic" and doc["dental"]["accepts_nhs"] is False
 
 
+async def test_irish_dental_signup_is_charged_in_euros_with_medical_card_and_prsi(db, client, monkeypatch):
+    monkeypatch.setattr(settings, "SIGNUP_ENABLED", True)
+    body = {"email": "dr@liffey.example", "password": PASSWORD, "business_name": "Liffey Dental",
+            "vertical": "dental", "practice_type": "mixed_ie", "country": "IE", "timezone": "Europe/Dublin",
+            "plan": "dental_essentials", "accept_terms": True}
+    r = client.post("/signup", json=body)
+    assert r.status_code == 200, r.text
+    doc = await db.tenants.find_one({"name": "Liffey Dental"})
+    assert doc["currency"] == "EUR" and doc["locale"] == "en-GB"
+    assert doc["dental"]["accepts_medical_card"] is True and doc["dental"]["accepts_prsi"] is True
+    assert doc["dental"]["accepts_nhs"] is False
+    # The Irish type is offered in Ireland only, and the UK one isn't offered there.
+    gb = {**body, "email": "dr@thames.example", "business_name": "Thames Dental", "country": "GB",
+          "timezone": "Europe/London"}
+    assert client.post("/signup", json=gb).status_code == 422
+    assert client.post("/signup", json={**body, "email": "dr@x.example", "business_name": "X",
+                                         "practice_type": "mixed_nhs"}).status_code == 422
+
+
 async def test_checkout_always_adds_the_dental_onboarding_fee(db, client, monkeypatch):
     monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", "sk_test_123")
     await create_tenant(name="Harbour Smiles", vertical="dental", tenant_id="ten_bill", status="incomplete",

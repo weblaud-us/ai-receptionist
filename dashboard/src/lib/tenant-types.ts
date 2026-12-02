@@ -51,13 +51,17 @@ export interface EscalationConfig {
   ack_minutes: number
 }
 
-/** Dental vertical settings (AU private health funds, UK NHS / private mix). */
+/** Dental vertical settings (AU private health funds, UK NHS / private mix, IE medical card and PRSI). */
 export interface DentalSettings {
   /** packages/shared/src/lib/dental.ts DENTAL_PRACTICE_TYPES; '' = not said. */
   practice_type?: string
   accepts_nhs: boolean
   accepts_new_nhs_patients: boolean
   accepts_private_health_funds: boolean
+  /** Ireland: medical card holders (DTSS). */
+  accepts_medical_card?: boolean
+  /** Ireland: PRSI Dental Treatment Benefit. */
+  accepts_prsi?: boolean
   finance_available: boolean
 }
 
@@ -145,7 +149,7 @@ export interface Tenant {
   /** One text to callers who hang up without booking (template placeholders: {business} {link} {phone}). */
   missed_call_recovery?: { enabled: boolean; template: string; channel: 'sms' | 'whatsapp' }
   /** Registered business, for AU / UK phone-number regulatory bundles. */
-  legal_entity?: { registered_name: string; abn: string; company_number: string }
+  legal_entity?: { registered_name: string; abn: string; company_number: string; cro_number?: string }
   /** Health-data handling. Dental practices always encrypt clinical text. */
   privacy?: { encrypt_clinical_text: boolean; lead_retention_days: number }
   policies: Record<string, string>

@@ -17,7 +17,8 @@ import { DENTAL_COUNTRIES, defaultTimezone, practiceTypesFor, type DentalCountry
 
 /** A first guess from the browser's time zone; the visitor can change it. */
 function guessCountry(tz: string): DentalCountry {
-  return tz.startsWith('Australia/') ? 'AU' : 'GB'
+  if (tz.startsWith('Australia/')) return 'AU'
+  return tz === 'Europe/Dublin' ? 'IE' : 'GB'
 }
 
 function browserTimezone(): string {
@@ -31,7 +32,9 @@ function browserTimezone(): string {
 /** The browser's zone when it is in the practice's country, else that country's main zone. */
 function timezoneFor(country: string): string {
   const tz = browserTimezone()
-  const fits = country === 'AU' ? tz.startsWith('Australia/') : tz === 'Europe/London' || tz === 'Europe/Belfast'
+  const fits = country === 'AU' ? tz.startsWith('Australia/')
+    : country === 'IE' ? tz === 'Europe/Dublin'
+    : tz === 'Europe/London' || tz === 'Europe/Belfast'
   return fits ? tz : defaultTimezone(country)
 }
 

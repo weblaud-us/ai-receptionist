@@ -275,6 +275,8 @@ def _entity_lines(tenant: TenantConfig, country: str) -> str:
         lines.append(f"ABN: {e.abn or '(missing: ask the business, Settings → Business)'}")
     elif country == "GB":
         lines.append(f"Companies House number: {e.company_number or '(not given; sole traders have none)'}")
+    elif country == "IE":
+        lines.append(f"CRO number: {e.cro_number or '(not given; sole traders have none)'}")
     return "\n".join(lines) + "\n"
 
 

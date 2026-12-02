@@ -58,7 +58,7 @@ function OrderProgress({ order }: { order: NumberOrder }) {
 export function NumberPicker({ onLive }: { onLive?: () => void }) {
   const { user } = useAuth()
   const ctx = useCtx()
-  const [country, setCountry] = useState(ctx.tenant.country === 'GB' ? 'GB' : 'AU')
+  const [country, setCountry] = useState(COUNTRIES.some((c) => c.value === ctx.tenant.country) ? ctx.tenant.country : 'AU')
   const [areaCode, setAreaCode] = useState('')
   const [query, setQuery] = useState<{ country: string; area_code: string } | null>(null)
   const orders = useNumberOrders(true)

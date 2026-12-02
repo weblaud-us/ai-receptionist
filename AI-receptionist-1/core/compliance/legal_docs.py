@@ -73,7 +73,8 @@ def _plan_rows() -> str:
         if not plan:
             continue
         rows.append(f"| {plan.name} | A${plan.monthly_in('AUD'):,} | £{plan.monthly_in('GBP'):,} | "
-                    f"{plan.included_minutes:,} | A${plan.setup_fee_in('AUD'):,} / £{plan.setup_fee_in('GBP'):,} |")
+                    f"€{plan.monthly_in('EUR'):,} | {plan.included_minutes:,} | "
+                    f"A${plan.setup_fee_in('AUD'):,} / £{plan.setup_fee_in('GBP'):,} / €{plan.setup_fee_in('EUR'):,} |")
     return "\n".join(rows)
 
 
@@ -91,7 +92,8 @@ def _tokens() -> Dict[str, str]:
         "WEB_DEMO_TRANSCRIPT_DAYS": str(settings.WEB_DEMO_TRANSCRIPT_DAYS),
         "WEB_DEMO_LEAD_RETENTION_DAYS": str(settings.WEB_DEMO_LEAD_RETENTION_DAYS),
         "ANNUAL_MONTHS": str(ANNUAL_MONTHS_CHARGED),
-        "OVERAGE": f"A${OVERAGE_PER_MIN['AUD']:.2f} (Australia) or £{OVERAGE_PER_MIN['GBP']:.2f} (United Kingdom)",
+        "OVERAGE": (f"A${OVERAGE_PER_MIN['AUD']:.2f} (Australia), £{OVERAGE_PER_MIN['GBP']:.2f} (United Kingdom) "
+                    f"or €{OVERAGE_PER_MIN['EUR']:.2f} (Ireland)"),
         "PLAN_ROWS": _plan_rows(),
         "SUPPORT_EMAIL": settings.SUPPORT_EMAIL or "[support e-mail address]",
         "PRIVACY_CONTACT": (f"Questions about cookies or privacy: {privacy}." if privacy

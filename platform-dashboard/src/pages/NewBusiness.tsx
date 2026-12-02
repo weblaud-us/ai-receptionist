@@ -12,6 +12,7 @@ import { Input } from '@receptionist/shared/components/ui/input'
 import { Switch } from '@receptionist/shared/components/ui/switch'
 import { draftForApi, emptyDraft, type SiteDraft } from '@receptionist/shared/lib/site-import'
 import { titleCase } from '@receptionist/shared/lib/format'
+import { currencyFor } from '@receptionist/shared/lib/dental'
 import { impersonateUrl } from '@receptionist/shared/lib/urls'
 import { cn } from '@receptionist/shared/lib/utils'
 import { NumberChooser, OrderProgress } from '@/components/number-chooser'
@@ -78,7 +79,7 @@ function NewBusiness({ onReset }: { onReset: () => void }) {
   const create = () => {
     const kept = draftForApi(draft)
     m.provision.mutate({
-      name: p.name.trim(), vertical: p.vertical, timezone: p.timezone, country: p.country, currency: p.currency || (p.country === 'GB' ? 'GBP' : 'AUD'),
+      name: p.name.trim(), vertical: p.vertical, timezone: p.timezone, country: p.country, currency: p.currency || currencyFor(p.country),
       phone: p.phone.trim(), description: p.description.trim(), website: p.website.trim(), address: p.address,
       ...kept, owner_email: owner.email.trim(), owner_name: owner.name.trim(),
       number: number.source === 'none' ? { source: 'none', e164: '' } : number,

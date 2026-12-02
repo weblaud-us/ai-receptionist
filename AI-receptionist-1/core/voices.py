@@ -58,7 +58,10 @@ FLUX_VOICES: List[Dict[str, Any]] = [
 
 # The Aura voice a practice in this country had before Flux (scripts/upgrade_voices.py treats it as
 # "nobody chose it").
-AURA_DEFAULT_FOR_COUNTRY = {"AU": "aura-2-theia-en", "GB": "aura-2-pandora-en"}
+AURA_DEFAULT_FOR_COUNTRY = {"AU": "aura-2-theia-en", "GB": "aura-2-pandora-en", "IE": "aura-2-pandora-en"}
+# Countries without voices of their own borrow a neighbour's: Irish practices get the British voice until an
+# Irish one is picked (scripts/voice_bakeoff.py).
+VOICE_COUNTRY = {"IE": "GB"}
 
 
 def aura_catalogue() -> List[Dict[str, Any]]:
@@ -82,6 +85,7 @@ def default_voice(provider: str, country: str = "") -> str:
     """The voice a practice in `country` gets on `provider` when it has none of its own there.
     "" = let the provider use its own default."""
     c = (country or "").upper()
+    c = VOICE_COUNTRY.get(c, c)
     if provider == "elevenlabs":
         by_country = {"AU": settings.ELEVENLABS_VOICE_ID_AU, "GB": settings.ELEVENLABS_VOICE_ID_GB}
         return by_country.get(c) or settings.ELEVENLABS_VOICE_ID

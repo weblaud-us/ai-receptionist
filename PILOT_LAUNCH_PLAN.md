@@ -15,10 +15,10 @@ the full production launch once 3–5 practices are happy with it.
 
 About 58 changed files from earlier sessions were uncommitted on `main`.
 
-- [ ] Backend tests pass (`pytest` in `AI-receptionist-1/`)
-- [ ] Frontend type check passes (dashboard, platform-dashboard, landing page)
-- [ ] Committed in logical groups (voice, phone numbers, landing page, deploy/config)
-- [ ] Pushed to `origin/main`
+- [x] Backend tests pass (`pytest` in `AI-receptionist-1/`)
+- [x] Frontend type check passes (dashboard, platform-dashboard, landing page)
+- [x] Committed in logical groups (voice, phone numbers, landing page, deploy/config)
+- [x] Pushed to `origin/main` (2026-12-02: `abc6a7c`…`ab9dc39`)
 
 ## Phase 1 — Make the Germany server safe for real clients 🧑
 
@@ -53,27 +53,32 @@ is English-speaking and in the EU: same agent, but every call says "I'm an AI as
 (EU AI Act; `core/compliance/ai_disclosure.py` already does this for country `IE`).
 
 **Backend (`AI-receptionist-1/`)**
-- [ ] `core/prompts/verticals/dental.py`: `IE` in `DENTAL_COUNTRIES`; Irish emergency lines (112 or 999,
+- [x] `core/prompts/verticals/dental.py`: `IE` in `DENTAL_COUNTRIES`; Irish emergency lines (112 or 999,
       nearest emergency department; out-of-hours GP service for non-life-threatening advice ⚠ verify)
-- [ ] An Irish practice type for public schemes: medical card (DTSS) and PRSI Dental Treatment Benefit,
+- [x] An Irish practice type (`mixed_ie`) for public schemes: medical card (DTSS) and PRSI Dental Treatment Benefit,
       with a facts line ("the team confirms eligibility; never promise what's covered")
-- [ ] `core/phone.py`: `IE` in `MARKETS` (national Irish numbers parse)
-- [ ] `core/tenancy/models.py`: `IE` in `CALL_NOTICE_COUNTRIES`
-- [ ] `routers/signup.py`: Irish practices are charged in EUR
-- [ ] `core/voices.py`: Irish practices default to the British voice until an Irish one is picked
-- [ ] `core/services/numbers.py`: number orders for Ireland (Twilio regulatory bundle details: CRO
+- [x] Irish out-of-hours guidance in emergency triage (GP out-of-hours service); Irish voice for phone codes (Polly Niamh)
+- [ ] 🧑 Edit the live Terms, Privacy and Subscription pages in the platform's legal editor: they name only
+      Australia and the UK (the seed table now has an Ireland column, but live documents aren't re-seeded)
+- [x] `core/phone.py`: `IE` in `MARKETS` (national Irish numbers parse)
+- [x] `core/tenancy/models.py`: `IE` in `CALL_NOTICE_COUNTRIES`; `accepts_medical_card`, `accepts_prsi` and a `cro_number` (Irish company number)
+- [x] `routers/signup.py`: Irish practices are charged in EUR (signup sets the medical card and PRSI flags for `mixed_ie`)
+- [x] `core/voices.py`: Irish practices default to the British voice until an Irish one is picked
+- [x] `core/services/numbers.py`: number orders for Ireland (Twilio regulatory bundle details: CRO
       company number)
-- [ ] `core/compliance/legal_docs.py`: the price table shows EUR next to AUD and GBP
-- [ ] Tests: IE practice gets the up-front AI line, the Irish emergency lines, EUR, Dublin time zone
+- [x] `core/compliance/legal_docs.py`: the price table shows EUR next to AUD and GBP
+- [x] Tests: IE practice gets the up-front AI line, the Irish emergency lines, EUR, Dublin time zone
 
 **Frontends**
-- [ ] `packages/shared/src/lib/dental.ts`: Ireland in `DENTAL_COUNTRIES`, `Europe/Dublin` default time zone,
+- [x] `packages/shared/src/lib/dental.ts`: Ireland in `DENTAL_COUNTRIES`, `Europe/Dublin` default time zone,
       Irish practice type
-- [ ] `packages/shared/src/lib/format.ts`: `EUR` in `CURRENCIES`
-- [ ] `platform-dashboard/src/pages/NewBusiness.tsx`: EUR for Irish practices
-- [ ] Signup, onboarding, settings and the number picker show Ireland
-- [ ] Landing page: Ireland mentioned with EUR prices (`landing-page/src/data/regions.ts`)
-- [ ] Type check and frontend tests pass
+- [x] `packages/shared/src/lib/format.ts`: `EUR` in `CURRENCIES`
+- [x] `platform-dashboard/src/pages/NewBusiness.tsx`: EUR for Irish practices (picking a country also sets its time zone and currency)
+- [x] Signup, onboarding, settings (medical card, PRSI, CRO number) and the number picker show Ireland
+- [ ] Landing page: an Irish page (`/ie/`) with EUR prices. **Deferred** until you market in Ireland: every
+      regional string and the sample-call audio need an Irish version. Pilot practices are onboarded by you.
+- [ ] 🧑 Decide: the landing page says "Hosted in Sydney" / "Hosted in London", but the pilot runs in Germany
+- [x] Type check and frontend tests pass
 
 **You 🧑**
 - [ ] Twilio: an Irish regulatory bundle, then buy an Irish number (+353) for each Irish practice

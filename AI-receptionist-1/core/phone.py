@@ -4,7 +4,7 @@ import re
 from typing import Any, Dict, Optional, Tuple
 
 _NON_DIGITS = re.compile(r"\D")
-MARKETS = ("AU", "GB")          # a national number at a practice with no country set is tried in these
+MARKETS = ("AU", "GB", "IE")    # a national number at a practice with no country set is tried in these
 
 
 def digits(phone: Optional[str]) -> str:

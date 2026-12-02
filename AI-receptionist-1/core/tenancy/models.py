@@ -466,7 +466,7 @@ MAX_BREAK_MINUTES = 180
 # Calls are never recorded (audio), but every call is transcribed, and callers are told so.
 DEFAULT_CALL_NOTICE = "This call is transcribed for the team."
 DENTAL_CALL_NOTICE = "Just so you know, this call is transcribed for the practice."
-CALL_NOTICE_COUNTRIES = ("AU", "GB")
+CALL_NOTICE_COUNTRIES = ("AU", "GB", "IE")
 
 
 class HotelSettings(BaseModel):
@@ -481,12 +481,14 @@ class DentalSettings(BaseModel):
     """Dental vertical plug-in settings (AU private health funds, UK NHS / private mix)."""
 
     model_config = ConfigDict(extra="ignore")
-    # private | mixed_nhs (UK) | mixed_public (AU) | implant_cosmetic | specialist; "" = not said
-    # (core/prompts/verticals/dental.py PRACTICE_TYPES).
+    # private | mixed_nhs (UK) | mixed_public (AU) | mixed_ie (IE) | implant_cosmetic | specialist; "" = not
+    # said (core/prompts/verticals/dental.py PRACTICE_TYPES).
     practice_type: str = Field(default="", max_length=32)
     accepts_nhs: bool = False                   # UK: any NHS dentistry at all
     accepts_new_nhs_patients: bool = False      # UK: taking on new NHS patients (most mixed practices don't)
     accepts_private_health_funds: bool = False  # AU: HICAPS on-the-spot claiming
+    accepts_medical_card: bool = False          # IE: medical card holders (DTSS)
+    accepts_prsi: bool = False                  # IE: PRSI Dental Treatment Benefit
     finance_available: bool = False             # payment plans / treatment finance
 
 
@@ -530,6 +532,7 @@ class LegalEntity(BaseModel):
     registered_name: str = ""
     abn: str = ""                            # Australia: Australian Business Number
     company_number: str = ""                 # UK: Companies House registration number
+    cro_number: str = ""                     # Ireland: Companies Registration Office number
 
     @field_validator("registered_name")
     @classmethod
@@ -550,6 +553,14 @@ class LegalEntity(BaseModel):
         v = re.sub(r"\s", "", v or "").upper()
         if v and not _COMPANY_NUMBER.match(v):
             raise ValueError("Companies House number must be 8 characters, e.g. 01234567 or SC123456")
+        return v
+
+    @field_validator("cro_number")
+    @classmethod
+    def _cro(cls, v: str) -> str:
+        v = re.sub(r"\s", "", v or "")
+        if v and not re.fullmatch(r"\d{1,7}", v):
+            raise ValueError("CRO number must be digits only, e.g. 123456")
         return v
 
 

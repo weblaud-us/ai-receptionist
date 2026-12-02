@@ -9,8 +9,8 @@ to cancel. It forms part of our [Terms of Service](/legal/terms). LaudLine is pr
 
 ## 1. Plans
 
-| Plan | Australia (AUD, per month) | United Kingdom (GBP, per month) | Included call minutes | One-time onboarding fee |
-|---|---|---|---|---|
+| Plan | Australia (AUD, per month) | United Kingdom (GBP, per month) | Ireland (EUR, per month) | Included call minutes | One-time onboarding fee |
+|---|---|---|---|---|---|
 {{PLAN_ROWS}}
 
 Prices exclude GST or VAT, which we add where we are required to. Minutes above your plan's included
