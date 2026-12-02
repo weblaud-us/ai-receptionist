@@ -208,7 +208,7 @@ async def test_knowledge_search_and_unanswered_log(db):
 
 async def test_take_message_is_tenant_scoped(db):
     a = _tenant(tenant_id="ten_a")
-    r = await _call(_ctx(a), "take_message", {"caller_name": "R", "callback_number": "+1555", "message": "hi"})
+    r = await _call(_ctx(a), "take_message", {"caller_name": "R", "callback_number": "+15125550100", "message": "hi"})
     assert r["success"]
     assert await Repos(db, "ten_a").messages.count() == 1 and await Repos(db, "ten_b").messages.count() == 0
 

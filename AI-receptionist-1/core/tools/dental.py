@@ -158,7 +158,7 @@ async def triage_dental_emergency(ctx: "ToolContext", args: Dict[str, Any]) -> D
     if red_flag:
         severity = "life_threatening"
     name = str(args.get("patient_name") or "").strip()[:120]
-    phone = str(args.get("callback_phone") or ctx.caller_phone or "").strip()[:32]
+    phone, bad_phone = ctx.contact_number(args.get("callback_phone"))
     # Audit P0-07: symptoms are health data. They're kept only with the caller's yes, or in a red-flag
     # emergency (vital interests). Without it the practice still gets the callback, just not the details.
     consent = bool(args.get("symptom_consent")) or red_flag
@@ -184,6 +184,8 @@ async def triage_dental_emergency(ctx: "ToolContext", args: Dict[str, Any]) -> D
         escalation = "routine"
         guidance = "Saved. Offer the next available appointment with check_availability."
 
+    if bad_phone and severity != "life_threatening":    # an emergency is alerted even without a good number
+        return bad_phone
     if not phone and severity != "life_threatening":
         return {"error": "phone_required", "message": "Ask for a callback number, then try again."}
 
@@ -247,9 +249,11 @@ async def qualify_cosmetic_lead(ctx: "ToolContext", args: Dict[str, Any]) -> Dic
     timeframe = _pick(args.get("timeframe"), TIMEFRAMES, "researching")
     funding = _pick(args.get("health_fund_or_finance_interest"), FUNDING, "unknown")
     name = str(args.get("caller_name") or "").strip()[:120]
-    phone = str(args.get("callback_phone") or ctx.caller_phone or "").strip()[:32]
+    phone, bad_phone = ctx.contact_number(args.get("callback_phone"))
     notes = " ".join(str(args.get("notes") or "").split())[:MAX_NOTES]
     service_name = str(args.get("service_name") or "").strip()[:120]
+    if bad_phone:
+        return bad_phone
     if not phone:
         return {"error": "phone_required", "message": "Ask for a callback number, then try again."}
 

@@ -22,8 +22,9 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Awaitable, Callable, Dict, List, Optional, cast
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, cast
 
+from core.phone import caller_number
 from core.prompts.verticals import get_vertical
 from core.repositories import Repos
 from core.tenancy.models import TenantConfig, legacy_hotel_tenant
@@ -70,6 +71,11 @@ class ToolContext:
 
     def repos(self) -> Repos:
         return Repos(get_db(), self.tenant_id)
+
+    def contact_number(self, raw: Any) -> Tuple[str, Optional[Dict[str, Any]]]:
+        """The number the caller gave, checked for the practice's country (core/phone.caller_number), else
+        the caller ID. Returns (number, None) or ("", an invalid_phone error to hand back to the model)."""
+        return caller_number(raw, country=self.tenant_cfg.country, caller_id=self.caller_phone)
 
 
 Handler = Callable[[ToolContext, Dict[str, Any]], Awaitable[Any]]

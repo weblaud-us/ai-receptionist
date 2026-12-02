@@ -213,9 +213,11 @@ async def book_appointment(ctx: "ToolContext", args: Dict[str, Any]) -> Dict[str
         return {"error": "bad_slot", "message": "Use a slot_id from check_availability."}
     resource_id, start = decoded
     name = str(args.get("name") or "").strip()[:120]
-    phone = str(args.get("phone") or ctx.caller_phone or "").strip()
+    phone, bad_phone = ctx.contact_number(args.get("phone"))
     if not name:
         return {"error": "name_required", "message": "Ask for their full name."}
+    if bad_phone:
+        return bad_phone
     if not phone:
         return {"error": "phone_required", "message": "Ask for a contact number."}
     services = await svc.services()

@@ -56,11 +56,13 @@ def new_message_id() -> str:
 
 async def take_message(ctx: "ToolContext", args: Dict[str, Any]) -> Dict[str, Any]:
     caller_name = str(args.get("caller_name") or "").strip()[:120]
-    callback_number = str(args.get("callback_number") or ctx.caller_phone or "").strip()[:32]
+    callback_number, bad_phone = ctx.contact_number(args.get("callback_number"))
     message = str(args.get("message") or "").strip()[:2000]
     urgent = bool(args.get("urgent", False))
     if not message:
         return {"error": "message_required", "message": "Ask the caller what the message is."}
+    if bad_phone:
+        return bad_phone
     if not callback_number:
         return {"error": "callback_number_required", "message": "Ask for a number to call back."}
 

@@ -79,7 +79,9 @@ async def send_info_link(ctx: "ToolContext", args: Dict[str, Any]) -> Dict[str, 
     if not bool(args.get("consent")):
         return {"error": "consent_required",
                 "message": "Ask the caller whether they'd like the link sent by text, and get a yes first."}
-    phone = str(args.get("phone") or ctx.caller_phone or "").strip()[:32]
+    phone, bad_phone = ctx.contact_number(args.get("phone"))
+    if bad_phone:
+        return bad_phone
     if not phone:
         return {"error": "phone_required", "message": "Ask which number to text, with the country code."}
 

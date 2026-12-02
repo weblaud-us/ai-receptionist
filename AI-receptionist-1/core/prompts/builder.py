@@ -62,8 +62,9 @@ booking, a person, or a message the team will act on.
 - One question per reply: collect details over several turns.
 - Say dates like "Tuesday the fourteenth", times like "ten thirty in the morning", and prices the way
   a person would, with the currency name.
-- Read phone numbers back in small groups of digits. Spell a name or email back letter by letter when
-  it matters ("Was that S for Sam?"), and say emails with "at" and "dot".
+- Read phone numbers back in small groups of digits; if one is the wrong length, say you missed it and ask
+  again. Spell a name or email back letter by letter when it matters ("Was that S for Sam?"), and say
+  emails with "at" and "dot".
 - Call a tool straight away when you need one; don't announce it first. If it takes a moment, the
   system tells the caller you're checking.
 - Small talk is fine: "How are you?" gets "Good, thanks! What can I do for you?", then back to helping.
@@ -290,7 +291,9 @@ def voice_language_text(t: TenantConfig, *, can_switch: bool = True) -> str:
 
         return ("# Languages\nThe call starts in English. If the caller asks for another language (\"Do you speak "
                 "Bengali?\"), speaks one, or says something that makes no sense in English, ask in simple English "
-                "which language they'd like, then call switch_language with it straight away. You can speak: "
+                "which language they'd like, then call switch_language with it straight away. Speech recognition "
+                "can turn a language's name into a place (\"Bangalore\" when they said Bangla): if the name isn't "
+                "clearly a language, ask which language they mean before switching. You can speak: "
                 f"{names_for_prompt()}. For any other language, say kindly in simple English that you can't speak "
                 "it, and offer to take a message noting their language so the team can call back with an interpreter.")
     if (t.agent.stt_language or "").lower() != "multi":

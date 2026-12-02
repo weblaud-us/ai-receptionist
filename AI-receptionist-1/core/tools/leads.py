@@ -47,11 +47,13 @@ CAPTURE_LEAD_SCHEMA: Dict[str, Any] = {
 
 async def capture_lead(ctx: "ToolContext", args: Dict[str, Any]) -> Dict[str, Any]:
     name = str(args.get("name") or "").strip()[:120]
-    phone = str(args.get("phone") or ctx.caller_phone or "").strip()[:32]
+    phone, bad_phone = ctx.contact_number(args.get("phone"))
     problem = str(args.get("problem") or "").strip()[:1000]
     urgency = str(args.get("urgency") or "flexible")
     if not problem:
         return {"error": "problem_required", "message": "Ask what the problem is."}
+    if bad_phone:
+        return bad_phone
     if not phone:
         return {"error": "phone_required", "message": "Ask for a callback number."}
     repos = ctx.repos()

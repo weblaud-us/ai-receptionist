@@ -25,6 +25,9 @@ from database.mongodb import get_db
 UNASSIGNED_MESSAGE = "Sorry, this number isn't set up yet. Please try again later. Goodbye."
 # Deepgram Nova-3 keyterm prompting takes a bounded list (⚠ VERIFY the current limit); names first.
 MAX_KEYTERMS = 100
+# Language names English speech-to-text mishears when a caller asks to switch ("Bangla" → "Bangalore",
+# 2026-11-30 test). Last in the list, so they never push a business or treatment name out.
+LANGUAGE_KEYTERMS = ("Bangla", "Bengali", "Hindi", "Mandarin", "Arabic", "Vietnamese")
 
 
 def _language_base(language: str) -> str:
@@ -94,6 +97,7 @@ class VoiceProfile:
         words = [self.tenant.name, self.tenant.agent.name, *spec.keyterms, *self.tenant.agent.stt_keyterms]
         words += [s["name"] for s in self.snapshot.services[:20] if s.get("name")]
         words += [r["name"] for r in self.snapshot.resources[:20] if r.get("name")]
+        words += LANGUAGE_KEYTERMS
         seen: set[str] = set()
         out: list[str] = []
         for w in words:

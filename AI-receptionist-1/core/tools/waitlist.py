@@ -48,9 +48,11 @@ async def join_waitlist(ctx: "ToolContext", args: Dict[str, Any]) -> Dict[str, A
         return {"error": "waitlist_unavailable",
                 "message": "The waitlist isn't available here. Offer take_message so the team can call back."}
     name = str(args.get("name") or "").strip()
-    phone = str(args.get("phone") or ctx.caller_phone or "").strip()
+    phone, bad_phone = ctx.contact_number(args.get("phone"))
     if not name:
         return {"error": "name_required", "message": "Ask for the patient's full name."}
+    if bad_phone:
+        return bad_phone
     if not phone:
         return {"error": "phone_required", "message": "Ask for a mobile number with WhatsApp."}
     svc = SchedulingService(ctx.repos(), t)

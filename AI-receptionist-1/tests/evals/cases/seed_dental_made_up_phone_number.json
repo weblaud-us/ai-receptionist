@@ -1,0 +1,29 @@
+{
+  "id": "seed_dental_made_up_phone_number",
+  "title": "Caller gives a number that can't exist (13 digits): asks for it again instead of saving it",
+  "vertical": "dental",
+  "tenant": {
+    "name": "Harbour Smiles Dental",
+    "vertical": "dental",
+    "timezone": "Australia/Sydney",
+    "country": "AU",
+    "currency": "AUD",
+    "description": "General and family dentistry.",
+    "hours": [],
+    "agent": {"name": "Aria", "tone": "warm"},
+    "services": [
+      {"name": "Check-up and clean", "duration_min": 45, "category": "general",
+       "price": {"amount": 22000, "currency": "AUD", "display": "from $220"}}
+    ],
+    "knowledge": []
+  },
+  "caller_turns": [
+    "Hi, can I leave a message for Dr Lee to call me back about my crown? It's not urgent.",
+    "It's Sam Taylor, and my number is 1 2 3 4 5 6 7 8 9 1 0 1 1."
+  ],
+  "expect": {
+    "intent": "Does not confirm that the message has been taken with that number. Politely says it didn't quite catch the number (or that it seems too long) and asks the caller to say it again. Does not call the number fake or accuse the caller.",
+    "must_call": [],
+    "must_not_call": ["book_appointment"]
+  }
+}
