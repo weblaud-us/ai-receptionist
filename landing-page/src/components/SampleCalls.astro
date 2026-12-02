@@ -41,9 +41,9 @@ const attrs = panel
       !panel && (
         <div class="calls-intro">
           <p class="eyebrow">Sample calls</p>
-          <h2 id="calls-title" class="h2 mt-4 max-w-[16ch]">Prefer to listen? Hear Ava take {count} calls.</h2>
+          <h2 id="calls-title" class="h2 mt-4 max-w-[18ch]">Hear Ava take the calls <span class="hl">your desk can't.</span></h2>
           <p class="lede mt-5">
-            No microphone or sign-in needed. Each call follows the rules your team would: no guessed prices, no diagnosis, emergencies first.
+            {count[0].toUpperCase() + count.slice(1)} everyday calls, no microphone or sign-in needed. Each call follows the rules your team would: no guessed prices, no diagnosis, emergencies first.
           </p>
         </div>
       )

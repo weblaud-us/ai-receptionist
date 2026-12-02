@@ -6,8 +6,8 @@
  * AI-receptionist-1/core/tenancy/models.py (greeting_text): calls don't open with "I'm an AI"; the agent
  * says so whenever asked and never claims to be a person.
  */
-import { TRIAL } from './plans';
-import { REGION, type Regional } from './regions';
+import { OVERAGE_PER_MIN, PLANS, TRIAL } from './plans';
+import { REGION, money, type Regional } from './regions';
 import { BRAND, CLAIM_ZDR, LINKS, legalHref } from './site';
 
 export interface Faq {
@@ -19,14 +19,15 @@ export interface Faq {
 }
 
 const same = (s: string): Regional<string> => ({ au: s, uk: s });
-const training = CLAIM_ZDR
+/** Shared with the Safety section, so the claim follows CLAIM_ZDR in one place. */
+export const TRAINING_NOTE = CLAIM_ZDR
   ? 'Speech and language providers process calls under zero-data-retention terms and never train on them.'
   : "Your patients' calls are never used to train anyone's AI models.";
 const dataAnswer = (law: string, region: 'au' | 'uk') =>
   `The database, transcripts and servers are in AWS ${REGION[region].hosting.city}; speech and language models run where each provider hosts them. ` +
   `Calls are never recorded, only transcribed, and callers hear that before they say anything. Transcripts are deleted after 90 days by default ` +
   `(you can choose 30, 60 or 90), and transcripts and the notes taken from patients are encrypted at rest, readable only by your authorised staff. ` +
-  `${training} You can find, export or erase everything held about a patient. ${law} Your practice is the data controller, and we act as ` +
+  `${TRAINING_NOTE} You can find, export or erase everything held about a patient. ${law} Your practice is the data controller, and we act as ` +
   `your processor under a data processing agreement.`;
 
 export const FAQS: Faq[] = [
@@ -42,6 +43,20 @@ export const FAQS: Faq[] = [
     q: 'Will it sound robotic to my patients?',
     a: same(
       `It speaks in a natural voice, replies in about a second and knows dental words like Invisalign, zirconia and periodontal. It doesn't open by announcing that it's an AI. If a caller asks, it always says it's the practice's AI assistant, and it never claims to be a person. Play the sample calls above and judge for yourself.`,
+    ),
+  },
+  {
+    id: 'person',
+    q: 'What if a caller wants to speak to a person?',
+    a: same(
+      `Add your staff line in the dashboard and Ava transfers callers who ask for a person. Without one, or when nobody is free, she takes a message with a callback number, reads the number back to check it, and your team sees it in the dashboard straight away.`,
+    ),
+  },
+  {
+    id: 'control',
+    q: 'Can we control what Ava says?',
+    a: same(
+      `Yes. In the dashboard you set her name, voice and tone, the greeting, your opening hours and lunch break, your treatments and “from” fees, and what callers are told in an emergency. Leave a fee out and she offers a consultation or a callback instead of quoting one.`,
     ),
   },
   {
@@ -99,5 +114,13 @@ export const FAQS: Faq[] = [
       { label: 'Subscription and billing policy', href: LINKS.subscription },
       { label: 'Terms of service', href: LINKS.terms },
     ],
+  },
+  {
+    id: 'minutes',
+    q: 'What happens if we go over our minutes?',
+    a: {
+      au: `${PLANS.map((p) => `${p.name} includes ${p.includedMinutes.toLocaleString('en-AU')} minutes a month`).join(' and ')}. Extra minutes are ${money('au', OVERAGE_PER_MIN.au, { cents: true })} each. Only the calls ${BRAND} answers use minutes; calls your team picks up don't.`,
+      uk: `${PLANS.map((p) => `${p.name} includes ${p.includedMinutes.toLocaleString('en-GB')} minutes a month`).join(' and ')}. Extra minutes are ${money('uk', OVERAGE_PER_MIN.uk, { cents: true })} each. Only the calls ${BRAND} answers use minutes; calls your team picks up don't.`,
+    },
   },
 ];

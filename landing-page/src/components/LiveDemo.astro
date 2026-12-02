@@ -61,7 +61,7 @@ const both = (v: string | { au: string; uk: string }) => (typeof v === 'string' 
           <span class="live-orb-label" data-ld-label>Sign in to talk</span>
         </button>
         <p id="live-status" class="min-h-[1.5em] text-[0.9375rem] text-[var(--fg-2)]" role="status" aria-live="polite" data-ld-status>
-          Sign in with Google to start.
+          Sign in with Google, then tap to talk. Your microphone only opens when the call starts.
         </p>
         <p class="live-cue" data-ld-cue hidden aria-live="polite"></p>
         <div data-ld-signin class="live-signin min-h-[44px]"></div>
@@ -115,7 +115,7 @@ const both = (v: string | { au: string; uk: string }) => (typeof v === 'string' 
         <p class="mt-2 min-h-[1.25em] text-[0.8125rem] text-[var(--fg-3)]" data-ld-saved aria-live="polite"></p>
       </div>
 
-      <p class="mt-auto border-t border-[var(--line)] px-5 py-3.5 text-[0.75rem] leading-relaxed text-[var(--fg-3)]">
+      <p class="mt-auto border-t border-[var(--line)] px-5 py-3.5 text-[0.8125rem] leading-relaxed text-[var(--fg-3)]">
         We use your Google name and e-mail to see who tried the demo, and may contact you about the product. Demo calls are transcribed, never
         recorded; don't share real health details.{' '}
         <a class="underline underline-offset-2 hover:text-[var(--fg)]" href={LINKS.privacy}>Privacy policy</a>{' · '}

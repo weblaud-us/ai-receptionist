@@ -22,14 +22,16 @@ const headClass = 'ord-label text-teal';
   <div class="container-page grid grid-cols-1 gap-10 pb-[max(2.5rem,3vw)] pt-[max(4rem,6vw)] sm:grid-cols-2 lg:grid-cols-12">
     <div class="sm:col-span-2 lg:col-span-4">
       <Logo />
-      <p class="mt-5 max-w-[34ch] text-[0.9375rem] text-slate">An AI overflow receptionist for private and mixed dental practices.</p>
+      <p class="mt-5 max-w-[34ch] text-[0.9375rem] text-slate">After-hours and busy-line cover for private and mixed dental practices. It books the calls your desk misses.</p>
     </div>
 
     <nav aria-labelledby="f-product" class="lg:col-span-2 lg:col-start-6">
       <h2 id="f-product" class={headClass}>Product</h2>
       <ul class="mt-5 space-y-2.5">
         {WEB_DEMO.enabled && <li><a class={linkClass} href={`${home}#talk`}>Talk to Ava</a></li>}
+        <li><a class={linkClass} href={`${home}#how`}>How it works</a></li>
         <li><a class={linkClass} href={`${home}#calls`}>Sample calls</a></li>
+        <li><a class={linkClass} href={`${home}#safety`}>Safety and patient data</a></li>
         <li><a class={linkClass} href={`${home}#pricing`}>Pricing</a></li>
         <li><a class={linkClass} href={`${home}#faq`}>FAQ</a></li>
       </ul>

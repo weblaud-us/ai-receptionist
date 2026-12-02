@@ -1,0 +1,97 @@
+---
+/**
+ * How it works: three steps (forwarding, the call, what the team finds afterwards) beside a mock-up of
+ * one call as it lands in the dashboard. The mock-up is HTML, not a screenshot, so it stays sharp and
+ * follows the region; it shows the same fictional call as the first sample call (implant price, after
+ * hours) and uses the regional facts in data/regions.ts. Every claim here is also in faq.ts.
+ */
+import R from './R.astro';
+import { both, money } from '../data/regions';
+
+const booked = both((_, f) => `Thu 10:30 with ${f.practice.dentist}`);
+const lead = both((r, f) => `about ${money(r, f.implantValue)}`);
+const summary = both(
+  (r, f) => `Asked what a full arch of implants costs. Told the consultation fee (${money(r, f.consultFee)}) and booked an implant consultation.`,
+);
+const diary = { au: 'Books the right appointment with the right dentist, straight into Cliniko', uk: 'Books the right appointment with the right dentist, straight into your diary' };
+
+const steps = [
+  {
+    title: 'Forward only the calls you miss.',
+    body: both(
+      () =>
+        'Your number stays the same. Calls forward when the line is busy, when nobody picks up after four rings, over lunch and after hours. We set it up with you during onboarding.',
+    ),
+  },
+  {
+    title: "Ava answers in your practice's name.",
+    body: {
+      au: `She knows your treatments, your “from” fees and your dentists. ${diary.au}, and puts emergencies first.`,
+      uk: `She knows your treatments, your “from” fees and your dentists. ${diary.uk}, and puts emergencies first.`,
+    },
+  },
+  {
+    title: 'Your team walks back in to booked consults.',
+    body: both(
+      () =>
+        'The transcript and a short summary are in your dashboard the moment the caller hangs up. Implant and cosmetic enquiries are flagged as leads with their estimated value.',
+    ),
+  },
+];
+---
+<section id="how" data-tone="light" data-orb="light" class="tone-light bg-bone" aria-labelledby="how-title">
+  <div class="container-page section-pad">
+    <div class="max-w-[46rem]">
+      <p class="eyebrow">How it works</p>
+      <h2 id="how-title" class="h2 mt-4">Live on your existing number <span class="hl">within days.</span></h2>
+      <p class="lede mt-5">Your front desk works as it does today. LaudLine only picks up the calls that would have gone to voicemail.</p>
+    </div>
+
+    <div class="mt-[max(2.5rem,3.5vw)] grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-[4vw]">
+      <ol class="steps lg:col-span-6">
+        {
+          steps.map((s, i) => (
+            <li class="step" data-reveal>
+              <span class="step-num" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+              <div>
+                <h3 class="h3">{s.title}</h3>
+                <p class="mt-2.5 max-w-[52ch] text-[1rem] leading-relaxed text-slate"><R v={s.body} /></p>
+              </div>
+            </li>
+          ))
+        }
+      </ol>
+
+      <figure class="lg:col-span-6 lg:self-center" data-reveal>
+        <div class="mock">
+          <div class="mock-bar">
+            <span class="ord-label text-slate">Calls · Today</span>
+            <span class="chip border-teal/30 bg-teal-wash text-teal">Booked</span>
+          </div>
+          <div class="p-5 sm:p-6">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p class="text-[1.0625rem] font-medium tracking-[-0.01em] text-ink">Sarah M. <span class="font-normal text-slate">· new patient</span></p>
+              <p class="ord-label text-slate">Tue 6:42 pm · after hours</p>
+            </div>
+            <p class="mt-3 text-[1rem] leading-relaxed text-ink"><R v={summary} /></p>
+            <ul class="mt-5 space-y-2.5 border-t border-[var(--line)] pt-5 text-[0.9375rem]">
+              <li class="mock-row">
+                <span class="mock-key">Booked</span>
+                <span class="text-ink">Implant consultation, <R v={booked} /></span>
+              </li>
+              <li class="mock-row">
+                <span class="mock-key">Lead</span>
+                <span class="text-champagne-ink">Implant enquiry, estimated value <R v={lead} /></span>
+              </li>
+              <li class="mock-row">
+                <span class="mock-key">Patient</span>
+                <span class="text-ink">Time and dentist sent on WhatsApp</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <figcaption class="mt-3 text-[0.8125rem] text-slate">Illustration of one call in the dashboard. Fictional patient and practice.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>

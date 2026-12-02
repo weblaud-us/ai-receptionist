@@ -20,7 +20,7 @@ const featureText = (f: string) =>
   f === 'Books into Cliniko or Dentally' ? { au: 'Books into Cliniko (Dentally in early access)', uk: 'Books into Dentally (early access) or Cliniko' } : { au: f, uk: f };
 const pilot = [
   `First ${TRIAL.minutes} minutes included`,
-  'Card required',
+  'Start with lunch breaks and evenings only',
   `The monthly plan starts on day ${TRIAL.days + 1}`,
   'Cancel during the pilot and the monthly fee is never charged',
 ];
@@ -30,14 +30,14 @@ const linkClass = 'text-ink underline underline-offset-4 hover:text-teal';
   <div class="container-page section-pad">
     <div class="max-w-[44rem]">
       <p class="eyebrow">Pricing</p>
-      <h2 id="pricing-title" class="h2 mt-4">A monthly retainer, priced in <R v={{ au: 'Australian dollars', uk: 'pounds sterling' }} />.</h2>
-      <p class="lede mt-5">Plus a one-time onboarding fee. No per-booking commission, and you can cancel from the billing page.</p>
+      <h2 id="pricing-title" class="h2 mt-4">One booked implant <span class="hl">pays for months of cover.</span></h2>
+      <p class="lede mt-5">Monthly plans in <R v={{ au: 'Australian dollars', uk: 'pounds sterling' }} />, plus a one-time onboarding fee. No per-booking commission, and you can cancel from your billing page.</p>
     </div>
 
     <div class="card mt-[max(2.5rem,3.5vw)] grid grid-cols-1 gap-6 p-6 sm:p-8 lg:grid-cols-12 lg:items-center lg:gap-10">
       <div class="lg:col-span-5">
         <p class="chip border-teal/30 bg-teal-wash text-teal">{TRIAL.days}-day pilot</p>
-        <h3 class="h3 mt-4">Start with lunch breaks and evenings only.</h3>
+        <h3 class="h3 mt-4">Try it before your team relies on it.</h3>
       </div>
       <ul class="grid grid-cols-1 gap-x-8 gap-y-3 text-[0.9375rem] text-ink sm:grid-cols-2 lg:col-span-7">
         {
@@ -48,6 +48,7 @@ const linkClass = 'text-ink underline underline-offset-4 hover:text-teal';
             </li>
           ))
         }
+        <li class="text-[0.875rem] text-slate sm:col-span-2">A card is required, and the one-time onboarding fee is charged at sign-up.</li>
       </ul>
     </div>
 

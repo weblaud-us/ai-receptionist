@@ -1,0 +1,147 @@
+---
+/**
+ * Missed-call estimate: the visitor's own numbers, not ours (README copy rules: no statistics without a
+ * source). Four sliders start at example values that are labelled as examples; the result panel shows
+ * the working (calls a month → enquiries → cases) and the figure, worked out here so it reads without
+ * JavaScript. missed-calls.ts keeps it current as the sliders move, and on phones a slim strip with
+ * the total stays in view while the visitor drags. Case value starts at the region's typical implant
+ * case (REGION.implantValue, the headline's number); the comparison is the Essentials price.
+ * Rendered per region page (/ and /uk/), like Button.astro.
+ */
+import Button from './Button.astro';
+import { ESSENTIALS } from '../data/plans';
+import { REGION, money, regionFromPath } from '../data/regions';
+import { computeMissed, type MissedInputs } from '../scripts/missed-calls';
+
+const region = regionFromPath(Astro.url.pathname);
+const f = REGION[region];
+const plan = ESSENTIALS.monthly[region];
+const cur = (n: number) => money(region, n);
+const num = (n: number, digits = 1) => n.toLocaleString(f.locale, { maximumFractionDigits: digits });
+
+// Example values. Labelled as examples on the page; the visitor moves them to their own.
+const ex: MissedInputs = { calls: 10, share: 10, goAhead: 30, value: f.implantValue };
+const r = computeMissed(ex, plan);
+
+const sliders = [
+  {
+    name: 'calls', label: 'Unanswered calls in a typical week', hint: 'Busy lines, lunch breaks and after hours.',
+    min: 0, max: 60, step: 1, minLabel: '0', maxLabel: '60', unit: 'calls',
+  },
+  {
+    name: 'share', label: 'New patients asking about implants or cosmetic work', hint: 'Out of every 100 unanswered calls.',
+    min: 0, max: 100, step: 5, minLabel: '0%', maxLabel: '100%', unit: '%',
+  },
+  {
+    name: 'goAhead', label: 'Enquiries that usually go ahead with treatment', hint: 'Your consult-to-treatment rate.',
+    min: 0, max: 100, step: 5, minLabel: '0%', maxLabel: '100%', unit: '%',
+  },
+  {
+    name: 'value', label: 'Average treatment case value', hint: 'Before lab fees and other costs.',
+    min: 500, max: f.implantValue * 6, step: 250, minLabel: cur(500), maxLabel: cur(f.implantValue * 6), unit: 'money',
+  },
+] as const;
+const show = (s: (typeof sliders)[number], v: number) => (s.unit === 'money' ? cur(v) : s.unit === '%' ? `${v}%` : `${v} ${s.unit}`);
+const pct = (s: (typeof sliders)[number], v: number) => `${((v - s.min) / (s.max - s.min)) * 100}%`;
+---
+<section id="cost" data-tone="light" data-orb="light" class="tone-light bg-bone" aria-labelledby="cost-title">
+  <div class="container-page section-pad">
+    <div class="max-w-[46rem]">
+      <p class="eyebrow">Missed calls</p>
+      <h2 id="cost-title" class="h2 mt-4">What are your missed calls <span class="hl">worth?</span></h2>
+      <p class="lede mt-5">Your numbers, not ours. Drag the sliders to match your practice and watch the estimate change.</p>
+    </div>
+
+    <form
+      class="calc mt-[max(2.5rem,3.5vw)] grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start"
+      data-missed-calls
+      data-locale={f.locale}
+      data-currency={f.currency}
+      data-plan={plan}
+      data-plan-name={ESSENTIALS.name}
+      data-example={JSON.stringify(ex)}
+      aria-labelledby="cost-title"
+    >
+      <!-- Phones: the total stays in view under the header while the sliders move. -->
+      <div class="calc-peek lg:hidden" aria-hidden="true" data-mc-peek-bar>
+        <span class="text-[0.875rem] text-mist-muted">Estimated each month</span>
+        <span class="text-[1.25rem] tracking-[-0.02em] text-mist tnum" data-mc-peek>{cur(r.worth)}</span>
+      </div>
+
+      <fieldset class="card p-6 sm:p-8 lg:col-span-7">
+        <legend class="sr-only">Your practice's numbers</legend>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="chip border-teal/30 bg-teal-wash text-teal">Example numbers</p>
+          <button type="button" class="calc-reset" data-mc-reset>Reset to examples</button>
+        </div>
+
+        <div class="mt-6 space-y-8">
+          {
+            sliders.map((s) => {
+              const v = ex[s.name];
+              return (
+                <div class="calc-row">
+                  <div class="flex items-baseline justify-between gap-4">
+                    <label for={`mc-${s.name}`} class="text-[1rem] leading-snug text-ink">{s.label}</label>
+                    <span class="calc-value tnum" data-mc-value={s.name} aria-hidden="true">{show(s, v)}</span>
+                  </div>
+                  <p id={`mc-${s.name}-hint`} class="mt-1 text-[0.875rem] text-slate">{s.hint}</p>
+                  <input
+                    id={`mc-${s.name}`}
+                    name={s.name}
+                    type="range"
+                    class="calc-range mt-2"
+                    min={s.min}
+                    max={s.max}
+                    step={s.step}
+                    value={v}
+                    style={`--p: ${pct(s, v)}`}
+                    data-unit={s.unit}
+                    aria-valuetext={show(s, v)}
+                    aria-describedby={`mc-${s.name}-hint`}
+                  />
+                  <div class="flex justify-between text-[0.8125rem] text-slate tnum" aria-hidden="true">
+                    <span>{s.minLabel}</span>
+                    <span>{s.maxLabel}</span>
+                  </div>
+                </div>
+              );
+            })
+          }
+        </div>
+      </fieldset>
+
+      <div data-mc-result class="calc-result tone-dark card glow !border-aqua/30 !bg-night lg:sticky lg:top-28 lg:col-span-5">
+        <div class="p-6 sm:p-8">
+          <p class="text-[0.9375rem] text-[var(--fg-2)]">Estimated each month</p>
+          <p class="price mt-3 text-[var(--fg)] tnum" data-mc-worth>{cur(r.worth)}</p>
+          <p class="mt-2 text-[1rem] text-[var(--fg-2)]">in treatment reaching voicemail</p>
+
+          <ol class="calc-steps mt-7" aria-label="How the estimate is worked out">
+            <li><span class="tnum" data-mc-monthly>{num(r.monthly, 0)}</span> unanswered calls a month</li>
+            <li><span class="tnum" data-mc-enquiries>{num(r.enquiries)}</span> implant or cosmetic enquiries</li>
+            <li><span class="tnum" data-mc-cases>{num(r.cases)}</span> go ahead with treatment</li>
+          </ol>
+
+          <p class="mt-6 rounded-[2px] border border-champagne/30 bg-champagne/[0.07] px-3.5 py-2.5 text-[0.9375rem] text-champagne" data-mc-compare>
+            {r.multiple >= 1
+              ? `About ${num(r.multiple, 0)}× the ${ESSENTIALS.name} price of ${cur(plan)} a month.`
+              : `Below the ${ESSENTIALS.name} price of ${cur(plan)} a month at these numbers.`}
+          </p>
+
+          <div class="mt-7">
+            <Button signup="dental_essentials" size="lg" class="w-full">Start 14-day pilot</Button>
+          </div>
+          <p class="mt-4 text-[0.8125rem] text-[var(--fg-3)]">An estimate from the numbers you set, not a promise of results.</p>
+        </div>
+      </div>
+
+      <p class="sr-only" aria-live="polite" data-mc-announce></p>
+    </form>
+  </div>
+</section>
+
+<script>
+  import { initMissedCalls } from '../scripts/missed-calls';
+  initMissedCalls();
+</script>

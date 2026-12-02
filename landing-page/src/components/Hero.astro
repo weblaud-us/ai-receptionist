@@ -17,22 +17,23 @@ const trust = [
   { au: 'Keeps your number', uk: 'Keeps your number' },
   { au: 'Books into Cliniko', uk: 'Books into your diary' },
   both((_, f) => `Hosted in ${f.hosting.city}`),
+  { au: 'Calls never recorded', uk: 'Calls never recorded' },
 ];
 ---
 <section id="top" data-tone="dark" data-orb="hero" class="tone-dark glow overflow-hidden" aria-labelledby="hero-title">
   <div class="container-page grid min-h-[100svh] grid-cols-1 content-center items-center gap-x-[4vw] gap-y-12 pb-16 pt-[max(7rem,8vw)] lg:grid-cols-12 lg:pb-[max(3rem,3vw)]">
     <div class="lg:col-span-7">
       <p class="eyebrow">
-        <R v={{ au: 'AI overflow receptionist for Australian dental practices', uk: 'AI overflow receptionist for UK dental practices' }} />
+        <R v={{ au: 'After-hours and busy-line cover for Australian dental practices', uk: 'After-hours and busy-line cover for UK dental practices' }} />
       </p>
       <h1 id="hero-title" class="display hero-title mt-5 text-[var(--fg)]">
         Stop losing <R v={headlineValue} /> implant patients <span class="hl">to voicemail.</span>
       </h1>
-      <p class="lede mt-6 max-w-[42ch]">
+      <p class="lede mt-6 max-w-[46ch]">
         <R
           v={{
-            au: `${BRAND} answers your practice's phone when the desk can't (busy lines, lunch breaks, after hours) and books consultations straight into Cliniko.`,
-            uk: `${BRAND} answers your practice's phone when the desk can't (busy lines, lunch breaks, after hours) and books consultations straight into your practice diary.`,
+            au: `When both lines are busy, the desk is at lunch or you've closed for the night, ${BRAND} answers in your practice's name and books the consultation straight into Cliniko. Your team comes back to bookings, not voicemails.`,
+            uk: `When both lines are busy, the desk is at lunch or you've closed for the night, ${BRAND} answers in your practice's name and books the consultation straight into your practice diary. Your team comes back to bookings, not voicemails.`,
           }}
         />
       </p>

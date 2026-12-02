@@ -72,12 +72,13 @@ export const WEB_DEMO = {
 };
 
 /**
- * Header links. `#talk` is the live demo in the hero (only when it's on); `#calls` is the sample-call
- * player: its own section under the hero, or the hero's panel when the live demo is off.
+ * Header links. `#talk` is the live demo in the hero (only when it's on); `#how` is How it works. The
+ * sample calls (`#calls`) stay one click from the hero and in the footer; when the live demo is off
+ * they are the hero's panel, so they keep their header link.
  */
 export const NAV: { href: string; label: string }[] = [
-  ...(WEB_DEMO.enabled ? [{ href: '#talk', label: 'Talk to Ava' }] : []),
-  { href: '#calls', label: 'Sample calls' },
+  ...(WEB_DEMO.enabled ? [{ href: '#talk', label: 'Talk to Ava' }] : [{ href: '#calls', label: 'Sample calls' }]),
+  { href: '#how', label: 'How it works' },
   { href: '#pricing', label: 'Pricing' },
   { href: '#faq', label: 'FAQ' },
 ];

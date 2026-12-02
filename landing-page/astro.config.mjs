@@ -49,7 +49,7 @@ export default defineConfig({
         ? {
             watch: {
               usePolling: true,
-              interval: 300,
+              interval: 1000,
               ignored: ['**/dist/**', '**/agent/**', '**/.agents/**', '**/.claude/**'],
             },
           }

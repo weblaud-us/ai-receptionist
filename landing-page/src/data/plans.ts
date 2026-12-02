@@ -55,11 +55,11 @@ export const PLANS: DentalPlan[] = [
     maxUsers: 8,
     recommended: true,
     features: [
+      'Everything in Essentials',
       '1,500 minutes a month',
       'Up to 3 practice numbers',
-      'Everything in Essentials',
-      'Priority support',
       '8 dashboard users',
+      'Priority support',
     ],
   },
 ];

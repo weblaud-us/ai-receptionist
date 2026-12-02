@@ -1,27 +1,32 @@
 ---
 /**
  * The whole landing page; rendered once per region by src/pages/index.astro and src/pages/uk/index.astro.
- * Deliberately short: the hero (headline + "Talk to Ava", or the sample calls when the live demo is off),
- * the sample calls, pricing, FAQ and one closing band. Detail lives in the FAQ answers and /legal pages.
+ * The hero (headline + "Talk to Ava", or the sample calls when the live demo is off), how it works, the
+ * sample calls, safety and patient data, the missed-call estimate, pricing, FAQ and one closing band.
+ * Light bands carry the explaining in the middle; dark bands open and close. Detail lives in the FAQ
+ * answers and /legal pages.
  */
 import Base from '../layouts/Base.astro';
 import Faq from './Faq.astro';
 import FinalCta from './FinalCta.astro';
 import Footer from './Footer.astro';
 import Hero from './Hero.astro';
+import HowItWorks from './HowItWorks.astro';
+import MissedCalls from './MissedCalls.astro';
 import MobileCta from './MobileCta.astro';
 import Nav from './Nav.astro';
 import Pricing from './Pricing.astro';
+import Safety from './Safety.astro';
 import SampleCalls from './SampleCalls.astro';
 import { BRAND, WEB_DEMO } from '../data/site';
 
 const titles = {
-  au: `${BRAND}: AI overflow receptionist for Australian dental practices`,
-  uk: `${BRAND}: AI overflow receptionist for UK dental practices`,
+  au: `${BRAND}: AI receptionist for Australian dental practices | Books the calls your desk misses`,
+  uk: `${BRAND}: AI receptionist for UK dental practices | Books the calls your desk misses`,
 };
 const descriptions = {
-  au: 'Answers busy lines, lunch breaks and after-hours calls for private dental practices, qualifies implant and cosmetic enquiries, and books into Cliniko. Hosted in Sydney.',
-  uk: 'Answers busy lines, lunch breaks and after-hours calls for private dental practices, qualifies implant and cosmetic enquiries, and books into your practice diary. Hosted in London.',
+  au: "Answers busy lines, lunch breaks and after-hours calls in your practice's name, books consultations into Cliniko and flags implant and cosmetic leads. Calls never recorded. Hosted in Sydney.",
+  uk: "Answers busy lines, lunch breaks and after-hours calls in your practice's name, books consultations into your practice diary and flags implant and cosmetic leads. Calls never recorded. Hosted in London.",
 };
 ---
 <Base titles={titles} descriptions={descriptions}>
@@ -29,7 +34,10 @@ const descriptions = {
   <main id="main" tabindex="-1">
     <canvas class="orb" aria-hidden="true"></canvas>
     <Hero />
+    <HowItWorks />
     {WEB_DEMO.enabled && <SampleCalls />}
+    <Safety />
+    <MissedCalls />
     <Pricing />
     <Faq />
     <FinalCta />
