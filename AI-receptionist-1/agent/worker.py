@@ -51,14 +51,14 @@ from livekit.plugins import silero  # noqa: E402
 
 from agent import humanize, voice_health  # noqa: E402
 from agent.db import ensure_db  # noqa: E402
-from agent.health import attach_provider_health, attach_stall_counter  # noqa: E402
+from agent.health import attach_provider_health, attach_stall_counter, install_output_buffer  # noqa: E402
 from agent.persistence import CallRecorder, load_contact, record_contact_call  # noqa: E402
 from agent.profile import VoiceProfile, resolve_profile, unassigned_profile  # noqa: E402
 from agent.receptionist import (  # noqa: E402
     BusyLineAgent, CallTimeLimit, DtmfWatcher, ReceptionistAgent, ServiceUnavailableAgent, SilenceWatcher,
     UnassignedNumberAgent,
 )
-from agent.session_factory import build_session, endpointing, noise_filter  # noqa: E402
+from agent.session_factory import build_session, endpointing, noise_filter, ssl_context  # noqa: E402
 from agent.state import CallState  # noqa: E402
 from agent.telemetry import attach_telemetry  # noqa: E402
 from agent.turn_tuning import attach_turn_tuning  # noqa: E402
@@ -82,6 +82,8 @@ def prewarm(proc: JobProcess) -> None:
     _export_livekit_credentials()
     proc.userdata["vad"] = silero.VAD.load()
     _preload_call_modules()
+    install_output_buffer(settings.VOICE_OUTPUT_BUFFER_MS)
+    ssl_context()                             # the LLM clients' TLS setup: ~0.4 s of CPU, not on a call
     # Everything loaded so far lives for the whole process: keep it out of the garbage collector's full
     # passes, which otherwise scan it all mid-call (a stall the caller hears).
     gc.collect()
@@ -93,12 +95,15 @@ def _preload_call_modules() -> None:
     those imports as audio stalls ("event loop blocked … importing …"); here they cost nothing."""
     import importlib
 
+    # The rest were logged blocking live calls on first use (2026-12-01): the voices, Redis, Sentry tracing
+    # and the end-of-call recovery code.
     names = ["numpy", "livekit.agents.voice.background_audio", "agent.humanize", "core.languages",
-             "livekit.agents.voice.generation"]
+             "livekit.agents.voice.generation", "livekit.plugins.deepgram", "livekit.plugins.cartesia",
+             "redis.asyncio.connection", "sentry_sdk.tracing_utils", "core.dedupe", "core.services.recovery"]
     if settings.VOICE_NOISE_CANCELLATION:
         names.append("livekit.plugins.noise_cancellation")
-    if settings.ANTHROPIC_API_KEY and settings.VOICE_LLM_FALLBACK_MODEL:
-        names.append("livekit.plugins.anthropic")
+    if settings.ANTHROPIC_API_KEY:
+        names += ["anthropic", "livekit.plugins.anthropic"]
     for name in names:
         try:
             importlib.import_module(name)
@@ -351,7 +356,7 @@ def main() -> None:
     _export_livekit_credentials()           # job processes inherit it (prewarm sets it again per process)
     logger.info("Voice agent '%s' (env=%s, telephony=%s, LLM %s%s, STT %s, TTS %s, drain %ss, redis %s)",
                 settings.LIVEKIT_AGENT_NAME, settings.APP_ENV, settings.telephony_provider, settings.VOICE_LLM_MODEL,
-                f" → {settings.VOICE_LLM_FALLBACK_MODEL}" if settings.ANTHROPIC_API_KEY else "",
+                f" → {settings.VOICE_LLM_FALLBACK_MODEL}" if settings.VOICE_LLM_FALLBACK_MODEL else "",
                 settings.VOICE_STT_PROVIDER, settings.VOICE_TTS_PROVIDER, settings.LIVEKIT_DRAIN_TIMEOUT,
                 "on" if settings.redis_enabled else "off (no per-business call limit)")
     single_handler_for_livekit(settings.LOG_LEVEL)

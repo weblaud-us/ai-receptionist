@@ -26,16 +26,16 @@ def test_duplicates_and_case_are_handled():
     assert s.tts_order("kokoro") == ["kokoro", "openai"]
 
 
-def test_default_order_is_cartesia_then_deepgram():
-    # Cartesia is the platform's voice; Deepgram Aura (fast, cheap, same key as the STT) backs it up.
+def test_default_order_is_deepgram_then_cartesia():
+    # Deepgram Aura (same key as the STT) is the platform's voice; Cartesia backs it up (2026-12-01).
     fields = Settings.model_fields         # code defaults (tests/conftest.py overrides the env order)
-    assert fields["VOICE_TTS_PROVIDER"].default == "cartesia"
-    assert fields["VOICE_TTS_FALLBACKS"].default == "deepgram"
-    s = _s(VOICE_TTS_PROVIDER="cartesia", VOICE_TTS_FALLBACKS=fields["VOICE_TTS_FALLBACKS"].default)
-    assert s.tts_order("cartesia") == ["cartesia", "deepgram"]
+    assert fields["VOICE_TTS_PROVIDER"].default == "deepgram"
+    assert fields["VOICE_TTS_FALLBACKS"].default == "cartesia"
+    s = _s(VOICE_TTS_PROVIDER="deepgram", VOICE_TTS_FALLBACKS=fields["VOICE_TTS_FALLBACKS"].default)
     assert s.tts_order("deepgram") == ["deepgram", "cartesia"]
+    assert s.tts_order("cartesia") == ["cartesia", "deepgram"]     # a business that picked Cartesia keeps it first
     # a business that picked ElevenLabs still gets the platform chain behind it
-    assert s.tts_order("elevenlabs") == ["elevenlabs", "cartesia", "deepgram"]
+    assert s.tts_order("elevenlabs") == ["elevenlabs", "deepgram", "cartesia"]
 
 
 def test_bad_elevenlabs_encoding_fails_at_startup():

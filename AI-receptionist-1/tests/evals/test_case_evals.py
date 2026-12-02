@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import livekit_agents_importable
+from tests.conftest import claude_eval_skip, livekit_agents_importable, use_real_llm_keys
 
 CASES_DIR = Path(__file__).resolve().parent / "cases"
 CASES = sorted(CASES_DIR.glob("*.json"))
@@ -34,6 +34,12 @@ def _real_openai_key() -> str:
 
             key = dotenv_values(env_file).get("OPENAI_API_KEY") or ""
     return key
+
+
+def _voice_model() -> str:
+    from config import settings
+
+    return settings.VOICE_LLM_MODEL
 
 
 def load_case(path: Path) -> dict:
@@ -62,7 +68,8 @@ RUN = os.environ.get("RUN_EVALS") == "1"
 skip_reason = ("evals call the real LLM; set RUN_EVALS=1 to run them" if not RUN
                else "livekit-agents can't be imported on this machine" if not livekit_agents_importable()
                else "no real OpenAI key (EVAL_OPENAI_API_KEY or OPENAI_API_KEY in .env)"
-               if not _real_openai_key().startswith("sk-") or _real_openai_key() == "sk-test" else "")
+               if not _real_openai_key().startswith("sk-") or _real_openai_key() == "sk-test"
+               else claude_eval_skip(_voice_model()))
 
 
 async def _profile_for(case: dict):
@@ -98,13 +105,10 @@ async def test_real_call_case(path, db, monkeypatch):
     from agent import session_factory
     from agent.receptionist import ReceptionistAgent
     from agent.state import CallState
-    from config import settings
     from core.tenancy import invalidate
 
     case = load_case(path)
-    key = _real_openai_key()
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", key)
-    monkeypatch.setattr(session_factory, "_openai_client", None)
+    key = use_real_llm_keys(monkeypatch)
     invalidate()
     profile = await _profile_for(case)
     assert profile is not None

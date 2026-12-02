@@ -17,7 +17,7 @@ export default defineConfig({
     port: 5174,
     strictPort: true,
     // docker compose sets this: bind mounts from a Windows/macOS host don't send file-change events.
-    watch: process.env.DEV_WATCH_POLLING === 'true' ? { usePolling: true, interval: 300 } : undefined,
+    watch: process.env.DEV_WATCH_POLLING === 'true' ? { usePolling: true, interval: 1000 } : undefined,
   },
   preview: { port: 4174, strictPort: true },
 })

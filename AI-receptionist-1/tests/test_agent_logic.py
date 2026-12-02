@@ -243,6 +243,23 @@ async def test_greeting_cache_roundtrip(tmp_path, monkeypatch):
     assert entry is not None and entry[1:] == (24000, 1)
     frames = [f async for f in greeting.frames(entry)]
     assert len(frames) == 50 and all(f.samples_per_channel == 480 for f in frames)
+    monkeypatch.setattr(greeting, "_memory", {})
+    assert await greeting.aload("k1") == entry                   # the disk read, off the call's loop
+    assert await greeting.aload("missing") is None
+
+
+async def test_cached_audio_is_paced_not_handed_over_in_one_burst():
+    # In one burst, LiveKit's transcript sync analysed a whole 4 s greeting at once: ~1 s frozen mid-greeting.
+    import time
+
+    entry = (b"\x01\x00" * 24000 * 2, 24000, 1)                 # 2 s
+    start, stamps = time.monotonic(), []
+    async for _ in greeting.frames(entry):
+        stamps.append(time.monotonic() - start)
+    lead = greeting.LEAD_MS // greeting.FRAME_MS
+    assert len(stamps) == 100 and stamps[lead - 1] < 0.05        # the start plays at once
+    paced = (2000 - greeting.LEAD_MS) / 1000 / greeting.PACE    # the rest at 3x real time: ahead of playback
+    assert paced * 0.9 <= stamps[-1] < 2.0 * 0.9
 
 
 def test_greeting_cache_key_changes_with_voice():

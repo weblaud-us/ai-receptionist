@@ -283,19 +283,55 @@ async def test_turn_tuning_changes_a_real_sessions_endpointing(monkeypatch):
 # ── Phase 3: fallbacks, provider health, busy lines, per-business call limit ──
 
 
-async def test_llm_falls_back_to_anthropic_when_configured(monkeypatch):
+async def test_claude_answers_first_and_openai_takes_over(monkeypatch):
     from livekit.agents import llm as lk_llm
     from livekit.plugins import anthropic
     from livekit.plugins import openai as lk_openai
 
-    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
-    assert isinstance(session_factory.build_llm(load_profile()), lk_openai.LLM)
+    assert session_factory.is_claude(settings.VOICE_LLM_MODEL)
+    assert not session_factory.is_claude(settings.VOICE_LLM_FALLBACK_MODEL)
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")         # no Anthropic key: OpenAI answers alone
+    alone = session_factory.build_llm(load_profile())
+    assert isinstance(alone, lk_openai.LLM) and alone.model == settings.VOICE_LLM_FALLBACK_MODEL
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-ant-test")
     llm = session_factory.build_llm(load_profile())
     assert isinstance(llm, lk_llm.FallbackAdapter)
     primary, fallback = llm._llm_instances
-    assert isinstance(primary, lk_openai.LLM) and isinstance(fallback, anthropic.LLM)
-    assert fallback.model == settings.VOICE_LLM_FALLBACK_MODEL
+    assert isinstance(primary, anthropic.LLM) and primary.model == settings.VOICE_LLM_MODEL
+    assert isinstance(fallback, lk_openai.LLM) and fallback.model == settings.VOICE_LLM_FALLBACK_MODEL
+
+
+async def test_a_business_on_openai_keeps_claude_as_its_backup(monkeypatch):
+    """The demo practices pick gpt-4.1: the backup must still be on the other provider."""
+    from livekit.plugins import anthropic
+    from livekit.plugins import openai as lk_openai
+
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-ant-test")
+    p = load_profile()
+    p.tenant.agent.llm_model = "gpt-4.1"
+    assert session_factory.llm_chain(p) == ["gpt-4.1", settings.VOICE_LLM_MODEL]
+    primary, fallback = session_factory.build_llm(p)._llm_instances
+    assert isinstance(primary, lk_openai.LLM) and primary.model == "gpt-4.1"
+    assert isinstance(fallback, anthropic.LLM)
+
+
+async def test_claude_requests_suit_the_5_5_models(monkeypatch):
+    """No temperature (Haiku 5.5 rejects it), low effort, and no prefill (the plugin only knew 4.6)."""
+    from livekit.plugins import anthropic
+    from livekit.plugins.anthropic import llm as anthropic_llm
+
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-ant-test")
+    seen = {}
+    monkeypatch.setattr(anthropic.LLM, "chat", lambda self, **kw: seen.update(kw))
+    claude = session_factory.llm_alone("claude-haiku-5-5", load_profile())
+    assert not anthropic_llm.is_given(claude._opts.temperature)
+    assert claude._opts.caching == "ephemeral"
+    assert anthropic_llm._model_disables_prefill("claude-haiku-5-5")
+    claude.chat(chat_ctx=None)
+    assert seen["extra_kwargs"] == {"output_config": {"effort": "low"}}
+    seen.clear()
+    session_factory.llm_alone("claude-haiku-4-5", load_profile()).chat(chat_ctx=None)
+    assert seen["extra_kwargs"] == {}                                # 4.5 rejects `effort`
 
 
 async def test_stt_falls_back_to_openai_when_deepgram_fails(monkeypatch):
@@ -396,13 +432,17 @@ async def test_demo_lead_comes_only_from_a_browser_token_and_only_on_a_demo_prac
     assert worker._call_state(ctx, browser, VoiceProfile(tenant=real)).web_demo_lead_id is None
 
 
-async def test_browser_calls_get_full_band_noise_cancellation(monkeypatch):
+async def test_noise_cancellation_is_for_phone_calls_and_the_sales_test_call(monkeypatch):
     monkeypatch.setattr(settings, "VOICE_NOISE_CANCELLATION", True)
-    phone, browser = session_factory.noise_filter("phone"), session_factory.noise_filter("browser")
-    assert phone is not None and browser is not None
-    assert phone.options["modelPath"] != browser.options["modelPath"]     # telephony model vs full-band BVC
-    monkeypatch.setattr(settings, "VOICE_NOISE_CANCELLATION", False)
+    phone = session_factory.noise_filter("phone")
+    assert phone is not None
+    # Browser calls: the browser suppresses noise itself, and loading the model cost ~1.4 s on the call.
     assert session_factory.noise_filter("browser") is None
+    speakers = session_factory.noise_filter("browser", echo_guard=True)   # the agent's echo on laptop speakers
+    assert speakers is not None
+    assert phone.options["modelPath"] != speakers.options["modelPath"]    # telephony model vs full-band BVC
+    monkeypatch.setattr(settings, "VOICE_NOISE_CANCELLATION", False)
+    assert session_factory.noise_filter("phone") is None
 
 
 async def test_once_the_backup_voice_takes_over_it_keeps_the_call(monkeypatch):
@@ -430,7 +470,7 @@ async def test_sales_test_calls_get_noise_cancellation_too():
     from agent import sales
 
     # A tester on laptop speakers: without it, the agent's own echo interrupted it.
-    assert 'noise_filter("browser")' in inspect.getsource(sales.test_call)
+    assert 'noise_filter("browser", echo_guard=True)' in inspect.getsource(sales.test_call)
 
 
 async def test_the_keyboard_loop_only_plays_when_asked_for(monkeypatch):
@@ -623,6 +663,7 @@ def test_a_voice_out_of_credits_is_skipped_so_the_call_keeps_one_voice(monkeypat
 
     monkeypatch.setattr(settings, "CARTESIA_API_KEY", "sk_car_test")
     monkeypatch.setattr(settings, "DEEPGRAM_API_KEY", "dg-test")
+    monkeypatch.setattr(settings, "VOICE_TTS_PROVIDER", "cartesia")      # the main voice runs out of credits
     monkeypatch.setattr(settings, "VOICE_TTS_FALLBACKS", "deepgram")
     p = load_profile()
     voice_health.reset()
@@ -697,3 +738,40 @@ def test_call_document_has_languages_and_false_interruptions():
     state.languages, state.false_interruptions = ["en", "bn"], 2
     doc = call_document(state, final=True)
     assert doc["languages"] == ["en", "bn"] and doc["false_interruptions"] == 2
+
+
+async def test_the_agent_voice_has_a_one_second_buffer():
+    # livekit-agents queues 200 ms of the agent's voice: a 200 ms+ stall of the call's loop was a gap mid-sentence.
+    from livekit import rtc
+    from livekit.agents.voice.room_io import _output
+
+    from agent.health import install_output_buffer
+
+    assert settings.VOICE_OUTPUT_BUFFER_MS == 1000
+    seen = []
+
+    class Source:
+        def __init__(self, rate, channels, queue_size_ms=1000):
+            seen.append(queue_size_ms)
+
+    real = rtc.AudioSource
+    try:
+        rtc.AudioSource = Source   # type: ignore[misc, assignment]
+        assert install_output_buffer(1000) and install_output_buffer(1000)          # idempotent
+        _output._ParticipantAudioOutput(None, sample_rate=24000, num_channels=1,  # type: ignore[arg-type]
+                                        track_publish_options=rtc.TrackPublishOptions())
+    finally:
+        rtc.AudioSource = real     # type: ignore[misc]
+    assert seen == [200, 1000]       # livekit's own source, replaced by ours before the track is published
+
+
+async def test_llm_clients_share_one_tls_setup_built_before_the_call(monkeypatch):
+    # Building it inside a call cost ~0.4 s of CPU on the call's loop while the greeting played.
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(session_factory, "_openai_client", None)
+    monkeypatch.setattr(session_factory, "_anthropic_client", None)
+    ctx = session_factory.ssl_context()
+    assert session_factory.ssl_context() is ctx
+    for client in (session_factory.openai_client(), session_factory.anthropic_client()):
+        pool = client._client._transport._pool                    # httpx → httpcore
+        assert pool._ssl_context is ctx

@@ -165,7 +165,7 @@ export default function Assistant() {
               <Field label="Voice provider">
                 {/* A voice id belongs to one provider: switching provider starts from its default voice. */}
                 <SimpleSelect value={a.voice_provider} onChange={(v) => setAgent({ voice_provider: v as AgentConfig['voice_provider'], voice_id: '' })}
-                  options={[{ value: 'cartesia', label: 'Cartesia (recommended)' }, { value: 'deepgram', label: 'Deepgram (Flux / Aura)' },
+                  options={[{ value: 'deepgram', label: 'Deepgram Aura (recommended)' }, { value: 'cartesia', label: 'Cartesia' },
                     { value: 'elevenlabs', label: 'ElevenLabs' }, { value: 'openai', label: 'OpenAI' }]} />
               </Field>
               <Field label="Voice" className="sm:col-span-2">

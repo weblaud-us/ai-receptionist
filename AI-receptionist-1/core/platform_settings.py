@@ -81,10 +81,11 @@ def _specs(group: str, rows: Iterable[tuple], **common: Any) -> Dict[str, Spec]:
 EDITABLE: Dict[str, Spec] = {
     **_specs(VOICE, [
         ("VOICE_LLM_MODEL", "Voice LLM model", "Benchmark with tests/evals before changing it."),
-        ("VOICE_LLM_TEMPERATURE", "Voice LLM temperature"),
-        ("VOICE_LLM_FALLBACK_MODEL", "Fallback LLM model (Anthropic)", "Needs ANTHROPIC_API_KEY in .env."),
+        ("VOICE_LLM_TEMPERATURE", "Voice LLM temperature", "OpenAI models only; Claude uses its default."),
+        ("VOICE_LLM_FALLBACK_MODEL", "Fallback LLM model",
+         "Keep it on the other provider from the main model (claude-* = Anthropic, else OpenAI)."),
         ("VOICE_LLM_HEDGE_AFTER_S", "Start the fallback after (s)",
-         "Seconds OpenAI may stay silent before the fallback starts alongside it. 0 = only after it fails."),
+         "Seconds the main LLM may stay silent before the fallback starts alongside it. 0 = only after it fails."),
         ("OPENAI_MODEL", "Text model", "WhatsApp replies, summaries, the sales copilot."),
         ("OPENAI_TEMPERATURE", "Text model temperature"),
         ("VOICE_STT_MODEL", "Speech-to-text model", "flux-general-en = Deepgram Flux; nova-3 = the previous setup."),

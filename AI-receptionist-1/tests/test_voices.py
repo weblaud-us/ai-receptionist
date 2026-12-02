@@ -71,15 +71,22 @@ def test_a_voice_id_only_reaches_its_own_provider(monkeypatch):
     assert voice_for("elevenlabs", "elevenlabs", "", "AU") == "el-au"
 
 
-async def test_new_dental_practices_start_on_cartesia_when_it_is_set_up(db, monkeypatch):
+async def test_new_dental_practices_start_on_the_platform_main_voice(db, monkeypatch):
+    # A platform that makes Cartesia its main voice again starts new practices on it.
+    monkeypatch.setattr(settings, "VOICE_TTS_PROVIDER", "cartesia")
     monkeypatch.setattr(settings, "CARTESIA_API_KEY", "ca-test")
     monkeypatch.setattr(settings, "ELEVENLABS_API_KEY", "el-test")              # not the platform's voice
     au = await create_tenant(name="Harbour Smiles", vertical="dental", country="AU", timezone="Australia/Sydney",
                              tenant_id="ten_au_ca", seed_template=False)
     assert (au.agent.voice_provider, au.agent.voice_id) == ("cartesia", "")     # follows CARTESIA_VOICE_ID_AU
+    monkeypatch.setattr(settings, "CARTESIA_API_KEY", "")                       # no key here: Deepgram
+    gb = await create_tenant(name="Thames Dental", vertical="dental", country="GB", timezone="Europe/London",
+                             tenant_id="ten_gb_ca", seed_template=False)
+    assert gb.agent.voice_provider == "deepgram"
 
 
-async def test_new_dental_practices_without_cartesia_follow_the_platform_deepgram_voice(db):
+async def test_new_dental_practices_follow_the_platform_deepgram_voice(db, monkeypatch):
+    monkeypatch.setattr(settings, "VOICE_TTS_PROVIDER", "deepgram")             # the default since 2026-12-01
     au = await create_tenant(name="Harbour Smiles", vertical="dental", country="AU", timezone="Australia/Sydney",
                              tenant_id="ten_au_voice", seed_template=False)
     gb = await create_tenant(name="Thames Dental", vertical="dental", country="GB", timezone="Europe/London",
@@ -88,7 +95,7 @@ async def test_new_dental_practices_without_cartesia_follow_the_platform_deepgra
     assert (au.agent.voice_provider, au.agent.voice_id) == ("deepgram", "")   # → DEEPGRAM_TTS_MODEL[_AU]
     assert (gb.agent.voice_provider, gb.agent.voice_id) == ("deepgram", "")
     assert au.agent.language == "en-AU"                         # the locale defaults still apply
-    assert salon.agent.voice_provider == "cartesia"             # other verticals: the platform's voice
+    assert salon.agent.voice_provider == "deepgram"             # other verticals: the model's default
 
 
 async def test_voices_endpoint_lists_flux_and_aura(db, client, monkeypatch):

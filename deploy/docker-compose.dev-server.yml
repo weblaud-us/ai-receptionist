@@ -67,6 +67,7 @@ services:
     image: receptionist-dev-worker
     # Longer than LIVEKIT_DRAIN_TIMEOUT (default 900 s), so a rebuild lets live calls finish.
     stop_grace_period: 16m
+    cpu_shares: 4096                # a live call beats the API and jobs for CPU (see docker-compose.prod.yml)
     ulimits:
       nofile: { soft: 65536, hard: 65536 }
 
@@ -75,6 +76,7 @@ services:
     <<: *backend
     image: receptionist-dev-worker
     command: ["python", "-m", "agent.sales_worker", "start"]
+    cpu_shares: 4096
     stop_grace_period: 12m
     profiles: ["dialer"]
     depends_on:
@@ -86,6 +88,7 @@ services:
     build: { context: ../AI-receptionist-1, target: jobs }
     image: receptionist-dev-jobs
     stop_grace_period: 60s
+    cpus: "1.0"
 
   dashboard:
     build:
@@ -95,6 +98,7 @@ services:
     image: receptionist-dev-dashboard
     environment:
       CSP_CONNECT_SRC: https://${API_DOMAIN} ${CSP_EXTRA_CONNECT_SRC:-}
+    cpus: "0.5"
     restart: unless-stopped
     logging: *logging
 
@@ -106,6 +110,7 @@ services:
     image: receptionist-dev-platform-dashboard
     environment:
       CSP_CONNECT_SRC: https://${API_DOMAIN} ${LIVEKIT_WSS_URL:-} ${CSP_EXTRA_CONNECT_SRC:-}
+    cpus: "0.5"
     restart: unless-stopped
     logging: *logging
 
@@ -126,6 +131,7 @@ services:
     environment:
       API_ORIGIN: https://${API_DOMAIN}
       LIVEKIT_CSP: wss://*.livekit.cloud https://*.livekit.cloud ${LIVEKIT_WSS_URL:-}
+    cpus: "0.5"
     restart: unless-stopped
     logging: *logging
 

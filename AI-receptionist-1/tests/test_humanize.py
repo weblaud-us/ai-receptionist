@@ -97,6 +97,37 @@ async def test_clips_are_cached_per_voice_and_trimmed(monkeypatch):
     assert humanize.clip_key("Hmm.", TTS(), "cartesia:voice-a") != humanize.clip_key("Hmm.", TTS(), "cartesia:voice-b")
 
 
+async def test_missing_clips_wait_until_the_agent_is_silent(monkeypatch):
+    # Rendering a clip while the greeting streams is two Cartesia requests at once: a 429 and a slow greeting.
+    from agent import greeting
+
+    rendered: list[str] = []
+    speaking = [True]
+
+    class TTS:
+        provider, model, sample_rate = "cartesia", "sonic-3", 24_000
+
+    async def fake_render(key, text, tts, *, post=None, label=""):
+        assert not speaking[0], "rendered while the agent was speaking"
+        rendered.append(text)
+        greeting._memory[key] = post(_tone(0.25).tobytes(), 24_000, 1)
+
+    async def no_shared(key):
+        return None
+
+    monkeypatch.setattr(greeting, "render", fake_render)
+    monkeypatch.setattr(greeting, "load_shared", no_shared)
+    cached = humanize.clip_key("Hmm.", TTS(), "cartesia:voice-q")
+    greeting._memory[cached] = (b"\x01\x00", 48_000, 1)
+    clips = humanize.ClipSet(TTS(), "cartesia:voice-q", quiet=lambda: not speaking[0])
+    task = asyncio.create_task(clips.prepare(("Hmm.", "Mm-hmm.")))
+    await asyncio.sleep(0.3)
+    assert "Hmm." in clips.entries and rendered == []                 # cached: ready at once; missing: waits
+    speaking[0] = False
+    await asyncio.wait_for(task, 2)
+    assert rendered == ["Mm-hmm."] and "Mm-hmm." in clips.entries
+
+
 # ── PauseFiller ──────────────────────────────────────────────────────────────
 
 class FakeSession:

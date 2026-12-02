@@ -166,3 +166,36 @@ def attach_provider_health(session: Any, state: CallState) -> None:
             component.on(f"{kind}_availability_changed", _on_availability)   # FallbackAdapters only emit it
         except Exception:
             logger.debug("No availability events for %s", kind, exc_info=True)
+
+
+_buffer_ms: int | None = None
+
+
+def install_output_buffer(ms: int) -> bool:
+    """Give the agent's voice `ms` of queued audio instead of livekit-agents' fixed 200 ms (RoomIO's
+    _ParticipantAudioOutput). The TTS runs ahead of playback, so the queue is full while the agent talks and a
+    stall shorter than it is never heard; with 200 ms, the 100–400 ms stalls the loop monitor logs were gaps in
+    the middle of a sentence. Barge-in is unaffected: an interruption or pause clears the queue. Once per
+    process (prewarm), idempotent; False (and the stock 200 ms) if this livekit-agents has no such class."""
+    global _buffer_ms
+    if _buffer_ms is not None:
+        _buffer_ms = ms
+        return True
+    try:
+        from livekit import rtc
+        from livekit.agents.voice.room_io import _output
+        cls = _output._ParticipantAudioOutput
+    except Exception:
+        logger.warning("livekit-agents' RoomIO audio output is unavailable: the voice keeps a 200 ms buffer",
+                       exc_info=True)
+        return False
+    original = cls.__init__
+
+    def __init__(self: Any, room: Any, *, sample_rate: int, num_channels: int, **kwargs: Any) -> None:
+        original(self, room, sample_rate=sample_rate, num_channels=num_channels, **kwargs)
+        if _buffer_ms and isinstance(getattr(self, "_audio_source", None), rtc.AudioSource):
+            self._audio_source = rtc.AudioSource(sample_rate, num_channels, queue_size_ms=_buffer_ms)
+
+    cls.__init__ = __init__  # type: ignore[method-assign]
+    _buffer_ms = ms
+    return True

@@ -47,6 +47,8 @@ _TEST_ENV = {
     "VOICE_STT_MODEL": "flux-general-en",      # the default; a local .env may still say nova-3
     "VOICE_LANGUAGE_SWITCH": "true",
     "CARTESIA_MODEL": "sonic-3",
+    "LIVEKIT_AGENT_NAME": "receptionist",      # a local .env names its own dev worker (receptionist-dev)
+    "SALES_AGENT_NAME": "sales-caller",
     "TRANSFER_PHONE_NUMBER": "",
     "TRANSFER_HOURS": "",
     "OWNER_NOTIFY_WHATSAPP": "",
@@ -92,6 +94,40 @@ import pytest  # noqa: E402
 from mongomock_motor import AsyncMongoMockClient  # noqa: E402
 
 import database.mongodb as mongodb  # noqa: E402
+
+
+def real_eval_key(name: str) -> str:
+    """A real API key for the evals: EVAL_<name>, else <name> from .env (the test settings blank them)."""
+    key = os.environ.get(f"EVAL_{name}", "")
+    if not key:
+        from pathlib import Path
+
+        env_file = Path(__file__).resolve().parents[1] / ".env"
+        if env_file.exists():
+            from dotenv import dotenv_values
+
+            key = dotenv_values(env_file).get(name) or ""
+    return key
+
+
+def claude_eval_skip(model: str) -> str:
+    """Why an eval of `model` can't run ("" = it can): a Claude model needs a real Anthropic key, or the
+    session would quietly answer on the OpenAI backup and the eval would grade the wrong model."""
+    if model.strip().lower().startswith("claude") and not real_eval_key("ANTHROPIC_API_KEY").startswith("sk-ant-"):
+        return f"{model} needs a real Anthropic key (EVAL_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY in .env)"
+    return ""
+
+
+def use_real_llm_keys(monkeypatch) -> str:
+    """Point the settings at the real OpenAI and Anthropic keys; returns the OpenAI key (the judge's)."""
+    from agent import session_factory
+    from config import settings
+
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.setattr(settings, name, real_eval_key(name))
+    monkeypatch.setattr(session_factory, "_openai_client", None)
+    monkeypatch.setattr(session_factory, "_anthropic_client", None)
+    return settings.OPENAI_API_KEY
 
 
 @functools.lru_cache(maxsize=1)

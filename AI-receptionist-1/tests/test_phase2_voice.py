@@ -131,11 +131,13 @@ def test_dental_implant_and_cosmetic_prices_are_always_from_prices():
 
 
 def test_the_code_default_voice_matches_the_au_uk_setup():
-    # Cartesia Sonic-3 is the platform's voice; Deepgram Aura (same key as the STT) is the fallback.
+    # Deepgram Aura is the platform's voice, in an Australian / British accent; Cartesia Sonic-3 is the fallback.
     fields = type(settings).model_fields
-    assert fields["VOICE_TTS_PROVIDER"].default == "cartesia"
+    assert fields["VOICE_TTS_PROVIDER"].default == "deepgram"
+    assert fields["VOICE_TTS_FALLBACKS"].default == "cartesia"
     assert fields["CARTESIA_MODEL"].default == "sonic-3"
-    assert fields["VOICE_TTS_FALLBACKS"].default == "deepgram"
+    assert fields["DEEPGRAM_TTS_MODEL_AU"].default == "aura-2-theia-en"
+    assert fields["DEEPGRAM_TTS_MODEL_GB"].default == "aura-2-pandora-en"
 
 
 # ── 2.7 callers in other languages ─────────────────────────────────────────

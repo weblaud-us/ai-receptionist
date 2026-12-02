@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 
 CACHE_DIR = Path(__file__).resolve().parent.parent / "temp_audio" / "greetings"
 FRAME_MS = 20
+LEAD_MS = 400                     # cached audio handed over at once before pacing starts
+PACE = 3.0                        # then at 3x real time: always ahead of playback
 SHARED_TTL_S = 30 * 24 * 3600
 SHARED_TIMEOUT_S = 0.25          # the caller is waiting: past this, stream the greeting live
 MAX_SHARED_BYTES = 2_000_000     # ~40 s of 24 kHz mono; anything bigger isn't a greeting
@@ -56,6 +58,13 @@ def load(key: str) -> Optional[tuple[bytes, int, int]]:
         return None
     _memory[key] = entry
     return entry
+
+
+async def aload(key: str) -> Optional[tuple[bytes, int, int]]:
+    """load() without blocking the call: a disk read in a thread (a cache hit in memory is immediate)."""
+    if key in _memory:
+        return _memory[key]
+    return await asyncio.to_thread(load, key)
 
 
 def _store(key: str, pcm: bytes, sample_rate: int, channels: int) -> None:
@@ -104,15 +113,21 @@ async def _store_shared(key: str, pcm: bytes, sample_rate: int, channels: int) -
 
 
 async def frames(entry: tuple[bytes, int, int]) -> AsyncIterator[rtc.AudioFrame]:
-    """Replay cached PCM as 20 ms frames."""
+    """Replay cached PCM as 20 ms frames: the first LEAD_MS at once, then at PACE x real time. Handed over in
+    one burst, LiveKit's transcript sync analysed all of a 4 s greeting in a single pass (~1 s of CPU on the
+    call's loop, a gap in the greeting); paced, it runs a little at a time and the voice never waits."""
     pcm, sample_rate, channels = entry
     samples = sample_rate * FRAME_MS // 1000
     step = samples * channels * 2
+    sent_ms = 0
     for i in range(0, len(pcm), step):
         chunk = pcm[i:i + step]
         n = len(chunk) // (channels * 2)
         if n:
+            if sent_ms >= LEAD_MS:
+                await asyncio.sleep(FRAME_MS / 1000 / PACE)
             yield rtc.AudioFrame(chunk[: n * channels * 2], sample_rate, channels, n)
+            sent_ms += FRAME_MS
 
 
 async def render(key: str, text: str, tts: Any, *,

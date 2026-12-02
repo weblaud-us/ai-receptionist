@@ -200,11 +200,12 @@ class Settings(BaseSettings):
     LIVEKIT_JOB_MEMORY_WARN_MB:  int   = Field(default=700)   # log a warning when one call's process passes this
     LIVEKIT_JOB_MEMORY_LIMIT_MB: int   = Field(default=2000)  # kill one call's process above this; 0 = never
     LIVEKIT_PROMETHEUS_PORT:     int   = Field(default=0)     # worker's own /metrics port; 0 = off
-    VOICE_LLM_MODEL:            str   = Field(default="gpt-4.1-mini")
-    VOICE_LLM_TEMPERATURE:      float = Field(default=0.4)
+    # The model name picks the provider: claude-* runs on Anthropic, anything else on OpenAI.
+    VOICE_LLM_MODEL:            str   = Field(default="claude-haiku-5-5")
+    VOICE_LLM_TEMPERATURE:      float = Field(default=0.4)   # OpenAI only (Claude 5.5 rejects any but the default)
     # Fallbacks (Task 3.5): used automatically when the first provider fails mid-call.
-    ANTHROPIC_API_KEY:          str   = Field(default="")   # empty = no fallback LLM
-    VOICE_LLM_FALLBACK_MODEL:   str   = Field(default="claude-haiku-5-5")
+    ANTHROPIC_API_KEY:          str   = Field(default="")   # empty = Claude is skipped; OpenAI answers alone
+    VOICE_LLM_FALLBACK_MODEL:   str   = Field(default="gpt-4.1-mini")   # on the other provider from the main one
     # Seconds the first LLM may stay silent before the fallback starts alongside it (agent/llm_race.py);
     # the first to answer speaks. 0 = only switch once the first has failed or timed out (6 s).
     VOICE_LLM_HEDGE_AFTER_S:    float = Field(default=1.5, ge=0, le=6)
@@ -226,14 +227,15 @@ class Settings(BaseSettings):
     VOICE_LANGUAGE_SWITCH:      bool = Field(default=True)
     # Voice (TTS). VOICE_TTS_PROVIDER is tried first, then VOICE_TTS_FALLBACKS in order; a provider
     # without a key / URL is skipped. Names: elevenlabs | cartesia | deepgram | kokoro | openai.
-    # Cartesia Sonic-3 is the platform's voice; Deepgram Aura (same key as the STT) is the fallback.
-    VOICE_TTS_PROVIDER:         Literal["elevenlabs", "cartesia", "deepgram", "kokoro", "openai"] = Field(default="cartesia")
-    VOICE_TTS_FALLBACKS:        str = Field(default="deepgram")
+    # Deepgram Aura (same key as the STT) is the platform's voice; Cartesia Sonic-3 is the fallback, and the
+    # voice for calls switched to another language (Aura speaks English only). 2026-12-01 owner call.
+    VOICE_TTS_PROVIDER:         Literal["elevenlabs", "cartesia", "deepgram", "kokoro", "openai"] = Field(default="deepgram")
+    VOICE_TTS_FALLBACKS:        str = Field(default="cartesia")
     # Deepgram voice (the model name is the voice): Flux TTS "flux-<voice>-en" (/v2/speak) or Aura
     # "aura-2-<voice>-en" (/v1/speak). Uses DEEPGRAM_API_KEY. _AU / _GB: per-country, empty = this one.
     DEEPGRAM_TTS_MODEL:         str = Field(default="flux-hannah-en")
-    DEEPGRAM_TTS_MODEL_AU:      str = Field(default="")
-    DEEPGRAM_TTS_MODEL_GB:      str = Field(default="")
+    DEEPGRAM_TTS_MODEL_AU:      str = Field(default="aura-2-theia-en")     # Australian female (core/voices.py)
+    DEEPGRAM_TTS_MODEL_GB:      str = Field(default="aura-2-pandora-en")   # British female
     KOKORO_BASE_URL:            str = Field(default="")   # local Kokoro-FastAPI, e.g. http://kokoro:8880/v1; empty = off
     KOKORO_MODEL:               str = Field(default="kokoro")
     KOKORO_VOICE:               str = Field(default="af_heart")
@@ -247,7 +249,7 @@ class Settings(BaseSettings):
     # The accent-matched voice a practice gets when it hasn't picked its own (scripts/voice_bakeoff.py).
     ELEVENLABS_VOICE_ID_AU:     str = Field(default="")
     ELEVENLABS_VOICE_ID_GB:     str = Field(default="")
-    CARTESIA_API_KEY:           str = Field(default="")   # the main voice
+    CARTESIA_API_KEY:           str = Field(default="")   # the backup voice, and other languages
     CARTESIA_VOICE_ID:          str = Field(default="")
     # The accent-matched voice a practice gets when it hasn't picked its own (scripts/voice_bakeoff.py).
     CARTESIA_VOICE_ID_AU:       str = Field(default="")
@@ -272,7 +274,7 @@ class Settings(BaseSettings):
     VOICE_ENDPOINTING_MIN_DELAY: float = Field(default=0.3)  # raise if callers get cut off mid-number
     VOICE_ENDPOINTING_MAX_DELAY: float = Field(default=2.5)
     VOICE_USER_AWAY_TIMEOUT:    float = Field(default=12.0)  # seconds of silence before "are you there?"
-    VOICE_NOISE_CANCELLATION:   bool  = Field(default=True)  # BVCTelephony on SIP calls (LiveKit Cloud)
+    VOICE_NOISE_CANCELLATION:   bool  = Field(default=True)  # BVCTelephony on SIP calls only (LiveKit Cloud)
     # What the caller hears while the agent works out a reply (agent/humanize.py):
     #   voice    = a short "hmm" / "okay" in the agent's own voice, only when a reply is slow (default)
     #   keyboard = LiveKit's typing loop on every reply (the old behaviour)
@@ -290,6 +292,10 @@ class Settings(BaseSettings):
     # A call where the event loop stalls this long gets an "audio stalls" count (agent/health.py): the
     # machine was too busy, so the caller heard gaps. 0 = don't count.
     VOICE_STALL_WARN_MS:        int   = Field(default=250, ge=0, le=5000)
+    # Audio queued ahead of the agent's voice. livekit-agents keeps only 200 ms, so any 200 ms+ pause of the
+    # call's event loop (a GC pass, building the next LLM request) was a gap mid-sentence. Interruptions
+    # still cut the voice at once: they clear the queue. 200 = livekit's own value.
+    VOICE_OUTPUT_BUFFER_MS:     int   = Field(default=1000, ge=200, le=3000)
     TRANSFER_PHONE_NUMBER:      str = Field(default="")  # E.164 staff line for transfer_to_human; empty = off
     TRANSFER_HOURS:             str = Field(default="")  # "09:00-21:00" business-local; empty = any time
     OWNER_NOTIFY_WHATSAPP:      str = Field(default="")  # comma-separated numbers told about new messages

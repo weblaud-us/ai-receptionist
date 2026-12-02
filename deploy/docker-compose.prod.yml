@@ -50,6 +50,10 @@ x-worker: &worker
   stop_grace_period: 16m
   ulimits:
     nofile: { soft: 65536, hard: 65536 }
+  # Every service shares one host. When it is busy, a live call gets 4x the CPU of the API or the jobs
+  # (default 1024), so a burst of reminders or calendar syncs can't make the voice stutter. A share is not
+  # a cap: an idle host still gives the worker everything.
+  cpu_shares: 4096
 
 services:
   api-a: *api
@@ -77,12 +81,14 @@ services:
     <<: *backend
     image: ${IMAGE_PREFIX}-jobs:${TAG}
     stop_grace_period: 60s
+    cpus: "1.0"                     # up to 10 jobs at once (jobs/worker.py max_jobs): never more than one core
 
   dashboard:
     image: ${IMAGE_PREFIX}-dashboard:${TAG}-${DEPLOY_ENV:?set DEPLOY_ENV}
     environment:
       CSP_CONNECT_SRC: https://${API_DOMAIN:?set API_DOMAIN} ${CSP_EXTRA_CONNECT_SRC:-}
     restart: unless-stopped
+    cpus: "0.5"                     # static files behind nginx
     logging: *logging
 
   # Platform admin app. Its own origin, so its CSP can allow LiveKit (dialer listen-in / takeover)
@@ -92,6 +98,7 @@ services:
     environment:
       CSP_CONNECT_SRC: https://${API_DOMAIN:?set API_DOMAIN} ${LIVEKIT_WSS_URL:-} ${CSP_EXTRA_CONNECT_SRC:-}
     restart: unless-stopped
+    cpus: "0.5"
     logging: *logging
 
   # Public landing page (landing-page/). Optional: deploy.sh starts it only when the .deploy file sets
@@ -100,6 +107,7 @@ services:
     image: ${IMAGE_PREFIX}-landing:${TAG}-${DEPLOY_ENV}
     profiles: ["landing"]
     restart: unless-stopped
+    cpus: "0.5"
     environment:
       # The live "Talk to it now" demo calls the API and LiveKit (nginx.conf.template fills the CSP).
       API_ORIGIN: https://${API_DOMAIN:?set API_DOMAIN}

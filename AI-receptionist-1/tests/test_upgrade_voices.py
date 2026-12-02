@@ -1,5 +1,5 @@
-"""scripts/upgrade_voices.py: practices on their country's stock Aura voice move to Cartesia; a
-practice that chose its own voice (or another provider) is left alone."""
+"""scripts/upgrade_voices.py: AU / UK practices that never picked a voice move to the platform's main voice
+(Deepgram since 2026-12-01, Cartesia before); a practice that chose its own voice (or ElevenLabs) is left alone."""
 
 from scripts.upgrade_voices import needs_upgrade, upgrade
 
@@ -9,28 +9,33 @@ def _tenant(_id, country, provider, voice_id, **extra):
             "agent": {"voice_provider": provider, "voice_id": voice_id}, **extra}
 
 
-def test_needs_upgrade_only_for_the_stock_voice():
-    assert needs_upgrade(_tenant("a", "AU", "deepgram", "aura-2-theia-en"))
-    assert needs_upgrade(_tenant("b", "GB", "deepgram", ""))
-    assert not needs_upgrade(_tenant("c", "AU", "deepgram", "aura-2-hyperion-en"))   # picked by the practice
+def test_needs_upgrade_only_when_nobody_picked_a_voice():
+    # To Deepgram (the platform's main voice now): Cartesia with no voice of its own moves.
+    assert needs_upgrade(_tenant("a", "AU", "cartesia", ""))
+    assert needs_upgrade(_tenant("b", "GB", "cartesia", ""))
+    assert not needs_upgrade(_tenant("c", "AU", "cartesia", "86faee7e-voice"))       # picked by the practice
     assert not needs_upgrade(_tenant("d", "AU", "elevenlabs", ""))
-    assert not needs_upgrade(_tenant("e", "US", "deepgram", "aura-2-andromeda-en"))  # no local default
+    assert not needs_upgrade(_tenant("e", "US", "cartesia", ""))                     # no local default
+    assert not needs_upgrade(_tenant("f", "AU", "deepgram", ""))                     # already there
+    # The other way, for a platform on Cartesia: the stock Aura voice counts as never picked.
+    assert needs_upgrade(_tenant("g", "AU", "deepgram", "aura-2-theia-en"), "cartesia")
+    assert not needs_upgrade(_tenant("h", "AU", "deepgram", "aura-2-hyperion-en"), "cartesia")
 
 
-async def test_dry_run_changes_nothing_and_apply_moves_only_stock_voices(db):
+async def test_dry_run_changes_nothing_and_apply_moves_only_unpicked_voices(db):
     await db.tenants.insert_many([
-        _tenant("ten_stock_au", "AU", "deepgram", "aura-2-theia-en"),
-        _tenant("ten_stock_gb", "GB", "deepgram", "aura-2-pandora-en"),
-        _tenant("ten_chosen", "AU", "deepgram", "aura-2-hyperion-en"),
-        _tenant("ten_deleted", "AU", "deepgram", "aura-2-theia-en", billing={"deleted_at": "2026-01-01"}),
+        _tenant("ten_default_au", "AU", "cartesia", ""),
+        _tenant("ten_default_gb", "GB", "cartesia", ""),
+        _tenant("ten_chosen", "AU", "cartesia", "86faee7e-voice"),
+        _tenant("ten_deleted", "AU", "cartesia", "", billing={"deleted_at": "2026-01-01"}),
     ])
-    planned = await upgrade(db, apply=False)
-    assert {m["id"] for m in planned} == {"ten_stock_au", "ten_stock_gb"}
-    assert (await db.tenants.find_one({"_id": "ten_stock_au"}))["agent"]["voice_provider"] == "deepgram"
+    planned = await upgrade(db, apply=False, provider="deepgram")
+    assert {m["id"] for m in planned} == {"ten_default_au", "ten_default_gb"}
+    assert (await db.tenants.find_one({"_id": "ten_default_au"}))["agent"]["voice_provider"] == "cartesia"
 
-    await upgrade(db, apply=True)
-    au = await db.tenants.find_one({"_id": "ten_stock_au"})
-    assert au["agent"] == {"voice_provider": "cartesia", "voice_id": ""}
-    assert (await db.tenants.find_one({"_id": "ten_chosen"}))["agent"]["voice_id"] == "aura-2-hyperion-en"
-    assert (await db.tenants.find_one({"_id": "ten_deleted"}))["agent"]["voice_provider"] == "deepgram"
-    assert await upgrade(db, apply=False) == []          # idempotent
+    await upgrade(db, apply=True, provider="deepgram")
+    au = await db.tenants.find_one({"_id": "ten_default_au"})
+    assert au["agent"] == {"voice_provider": "deepgram", "voice_id": ""}
+    assert (await db.tenants.find_one({"_id": "ten_chosen"}))["agent"]["voice_id"] == "86faee7e-voice"
+    assert (await db.tenants.find_one({"_id": "ten_deleted"}))["agent"]["voice_provider"] == "cartesia"
+    assert await upgrade(db, apply=False, provider="deepgram") == []          # idempotent

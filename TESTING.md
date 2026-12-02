@@ -215,7 +215,8 @@ like a person: voice picks, speed per region, load, failover, the blind listenin
 **Judging how the agent sounds on a laptop.** The full `make dev` stack runs two voice workers and three
 Node dev servers that poll the disk. On a Docker VM with 8 GB that starves the call: the worker misses
 audio frames and the voice stutters or stops for a second. That isn't the agent; a production host doesn't
-do it. So:
+do it. The compose file now gives the voice workers 4x everyone else's CPU share and caps each dev server
+and the jobs at one core, which helps, but on 8 GB still:
 
 - Start only what a call needs: `make voice-dev` (inbound) or `make sales-dev` (sales test calls); without
   `make`: `npm run stack:voice` / `npm run stack:sales`.

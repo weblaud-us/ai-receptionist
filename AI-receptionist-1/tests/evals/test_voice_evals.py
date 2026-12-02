@@ -11,9 +11,10 @@ asked:
 
 Use them to compare LLMs (Task 1.3): change VOICE_LLM_MODEL and re-run. 100% must pass.
 
-The fallback LLM (Phase 3, Task 3.5) must pass too before it can carry real calls:
+VOICE_LLM_MODEL is Claude by default, so the Anthropic key is needed too (EVAL_ANTHROPIC_API_KEY or
+ANTHROPIC_API_KEY in .env). The fallback LLM (Phase 3, Task 3.5) must pass too before it can carry real calls:
 
-    RUN_EVALS=1 EVAL_LLM=fallback EVAL_ANTHROPIC_API_KEY=sk-ant-... EVAL_OPENAI_API_KEY=sk-... pytest tests/evals
+    RUN_EVALS=1 EVAL_LLM=fallback EVAL_OPENAI_API_KEY=sk-... pytest tests/evals
 
 (the judge stays on OpenAI; the agent runs on VOICE_LLM_FALLBACK_MODEL alone).
 """
@@ -25,7 +26,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import livekit_agents_importable
+from config import settings
+from tests.conftest import claude_eval_skip, livekit_agents_importable, use_real_llm_keys
 
 
 def _real_openai_key() -> str:
@@ -46,8 +48,9 @@ if not livekit_agents_importable():
 if not _real_openai_key().startswith("sk-") or _real_openai_key() == "sk-test":
     pytest.skip("no real OpenAI key (EVAL_OPENAI_API_KEY or OPENAI_API_KEY in .env)", allow_module_level=True)
 EVAL_FALLBACK = os.environ.get("EVAL_LLM") == "fallback"
-if EVAL_FALLBACK and not os.environ.get("EVAL_ANTHROPIC_API_KEY"):
-    pytest.skip("EVAL_LLM=fallback needs EVAL_ANTHROPIC_API_KEY", allow_module_level=True)
+EVAL_MODEL = settings.VOICE_LLM_FALLBACK_MODEL if EVAL_FALLBACK else settings.VOICE_LLM_MODEL
+if claude_eval_skip(EVAL_MODEL):
+    pytest.skip(claude_eval_skip(EVAL_MODEL), allow_module_level=True)
 
 from livekit.agents import AgentSession  # noqa: E402
 from livekit.plugins import openai as lk_openai  # noqa: E402
@@ -56,7 +59,6 @@ from agent import session_factory  # noqa: E402
 from agent.profile import load_profile  # noqa: E402
 from agent.receptionist import ReceptionistAgent  # noqa: E402
 from agent.state import CallState  # noqa: E402
-from config import settings  # noqa: E402
 from core.timeutils import business_today  # noqa: E402
 from core.tools.hotel import HotelToolExecutor  # noqa: E402
 from database.models import BedType, Room, RoomPricing, RoomType  # noqa: E402
@@ -71,9 +73,7 @@ def _day(offset: int) -> str:
 
 @pytest.fixture
 async def hotel(db, monkeypatch):
-    key = _real_openai_key()
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", key)
-    monkeypatch.setattr(session_factory, "_openai_client", None)
+    key = use_real_llm_keys(monkeypatch)
     for number, rtype, price in (("101", RoomType.STANDARD, 4500), ("201", RoomType.DELUXE, 7000)):
         room = Room(room_number=number, room_type=rtype, bed_type=BedType.DOUBLE, floor=1, capacity=2,
                     pricing=RoomPricing(base_price_per_night=price, tax_pct=15))
@@ -88,8 +88,7 @@ async def hotel(db, monkeypatch):
 async def session(hotel, monkeypatch):
     state = CallState(call_id="eval", profile=load_profile(), caller_phone=CALLER)
     if EVAL_FALLBACK:
-        monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", os.environ["EVAL_ANTHROPIC_API_KEY"])
-        llm = session_factory._fallback_llm()
+        llm = session_factory.llm_alone(settings.VOICE_LLM_FALLBACK_MODEL, state.profile)
     else:
         llm = session_factory.build_llm(state.profile)
     async with AgentSession(llm=llm, userdata=state) as s:
@@ -244,8 +243,7 @@ async def session_with_transfer(hotel, monkeypatch):
     state = CallState(call_id="eval-transfer", profile=load_profile(), caller_phone=CALLER)
     assert state.profile.transfer_open()
     if EVAL_FALLBACK:
-        monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", os.environ["EVAL_ANTHROPIC_API_KEY"])
-        llm = session_factory._fallback_llm()
+        llm = session_factory.llm_alone(settings.VOICE_LLM_FALLBACK_MODEL, state.profile)
     else:
         llm = session_factory.build_llm(state.profile)
     async with AgentSession(llm=llm, userdata=state) as s:

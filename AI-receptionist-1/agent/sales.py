@@ -436,7 +436,7 @@ async def test_call(ctx: JobContext, test_id: str) -> None:
                         room_options=room_io.RoomOptions(
                             participant_identity=LEAD_IDENTITY, delete_room_on_close=True,
                             # A tester on laptop speakers: without this the agent's own echo interrupts it.
-                            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter("browser"))))
+                            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter("browser", echo_guard=True))))
     logger.info("Test call %s of offer %s started", test_id, doc["offer_id"])
     asyncio.create_task(humanize.start(ctx.room, session, state))      # "hmm" / "mm-hmm", like a real call
     session.say(persona.opener(offer, sales.variant, lead, campaign["mode"]), allow_interruptions=True)

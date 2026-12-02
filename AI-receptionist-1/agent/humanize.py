@@ -53,6 +53,7 @@ MAX_CLIP_MS = 900                  # a "hmm" longer than this isn't a hmm
 PAUSE_VOLUME = 0.9
 BACKCHANNEL_VOLUME = 0.6           # quieter than the agent's voice: a listener, not a speaker
 STOP_FADE_S = 0.08
+CLIP_QUIET_WAIT_S = 20.0           # render a missing clip anyway after waiting this long for a quiet moment
 
 BACKCHANNEL_MIN_TALK_S = 2.5       # they've been talking at least this long in this turn
 BACKCHANNEL_GAP_S = 8.0            # at most one every 8 s: more sounds like impatience
@@ -120,25 +121,49 @@ def clip_key(text: str, tts: Any, voice: str) -> str:
 class ClipSet:
     """The call's clips, by text. `pick` never returns the same clip twice in a row."""
 
-    def __init__(self, tts: Any = None, voice: str = "", rng: Optional[random.Random] = None) -> None:
+    def __init__(self, tts: Any = None, voice: str = "", rng: Optional[random.Random] = None,
+                 quiet: Optional[Callable[[], bool]] = None) -> None:
         self._tts, self._voice = tts, voice
         self._rng = rng or random.Random()
+        self._quiet = quiet          # True while the call's own voice is not speaking (see start())
         self.entries: dict[str, tuple[bytes, int, int]] = {}
         self._last: Optional[str] = None
 
+    def _keep(self, text: str, entry: Optional[tuple[bytes, int, int]]) -> None:
+        if entry is not None and entry[1] == BACKGROUND_RATE and entry[2] == 1 and entry[0]:
+            self.entries[text] = entry
+
+    async def _wait_quiet(self) -> None:
+        """Render only while the agent is silent: a clip rendered while the greeting or a reply streams is a
+        second request to the voice provider at once, and Cartesia answers that with 429 Too Many Requests,
+        which delays the greeting by seconds or pushes the call onto the backup voice."""
+        if self._quiet is None:
+            return
+        deadline = time.monotonic() + CLIP_QUIET_WAIT_S
+        while not self._quiet() and time.monotonic() < deadline:
+            await asyncio.sleep(0.25)
+
     async def prepare(self, texts: Sequence[str] = ALL_CLIPS) -> None:
-        """Load the cached clips; render the missing ones, one at a time, in the background."""
+        """Load the cached clips at once; render the missing ones one at a time, only while the agent is silent."""
         if self._tts is None:
             return
+        missing: list[tuple[str, str]] = []
         for text in texts:
             try:
                 key = clip_key(text, self._tts, self._voice)
-                entry = greeting.load(key) or await greeting.load_shared(key)
+                entry = await greeting.aload(key) or await greeting.load_shared(key)
                 if entry is None:
-                    await greeting.render(key, text, self._tts, post=trim_clip, label="Sound clip")
-                    entry = greeting.load(key)
-                if entry is not None and entry[1] == BACKGROUND_RATE and entry[2] == 1 and entry[0]:
-                    self.entries[text] = entry
+                    missing.append((text, key))
+                self._keep(text, entry)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.debug("Clip %r unavailable", text, exc_info=True)
+        for text, key in missing:
+            try:
+                await self._wait_quiet()
+                await greeting.render(key, text, self._tts, post=trim_clip, label="Sound clip")
+                self._keep(text, greeting.load(key))
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -417,7 +442,11 @@ async def start(room: Any, session: Any, state: Any, *, ambience: bool = False) 
         pause = backchanneler = None
         if pause_on or backchannel_on:
             profile = state.profile
-            clips = ClipSet(primary_tts(profile), spoken_voice(profile))
+            def quiet() -> bool:          # the greeting has started and the agent isn't speaking now
+                return (getattr(state, "greeting_latency_s", None) is not None
+                        and getattr(session, "agent_state", "") in ("listening", "idle"))
+
+            clips = ClipSet(primary_tts(profile), spoken_voice(profile), quiet=quiet)
             asyncio.create_task(clips.prepare(), name=f"clips-{getattr(state, 'call_id', '')}")
 
             def play(text: str, volume: float) -> Any:

@@ -191,7 +191,7 @@ class ReceptionistAgent(Agent):
             return
         spoken = self._say_as(text)               # the practice's pronunciations, also in the cached audio
         key = greeting.cache_key(spoken, tts, spoken_voice(self.state.profile))
-        cached = greeting.load(key) or await greeting.load_shared(key)
+        cached = await greeting.aload(key) or await greeting.load_shared(key)
         if cached is not None:
             self.session.say(text, audio=greeting.frames(cached), allow_interruptions=True)
         else:

@@ -121,6 +121,11 @@ answers new calls, so a deploy drops nothing.
 - **More workers on this host:** `WORKERS=3` or `4` in `/etc/receptionist/<env>.deploy`, then
   redeploy the current tag. Size from the load test (RAM and CPU per concurrent call, Task 3.9);
   `LIVEKIT_LOAD_THRESHOLD` makes a full worker refuse calls so LiveKit routes them to another.
+- **CPU priority:** the workers have `cpu_shares: 4096` (4x the API's), `jobs` is capped at one core and
+  the static frontends at half a core, so a busy host slows the dashboards, never a call. If calls still
+  show `audio_stalls_starved` > 0, the host itself is too small: add workers on another host, don't give
+  the API more CPU. Stalls with `starved: false` are our own code blocking the call (`audio_stall_details`
+  names where), and no host size fixes those.
 - **Autoscaling** needs a platform that adds workers on demand; this single-host stack can't.
   When one host is no longer enough, move the `worker` image to **LiveKit Cloud Agents**
   (managed, same network as the media, scales on active jobs) or to ECS / Cloud Run jobs / Fly

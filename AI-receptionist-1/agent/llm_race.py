@@ -2,7 +2,7 @@
 The LLM fallback, started early instead of after a timeout.
 
 LiveKit's FallbackAdapter only tries the next LLM once the first has failed, or has gone `attempt_timeout`
-seconds (6 s here) without a word: a slow OpenAI turn leaves the caller in silence for that long. Here the
+seconds (6 s here) without a word: a slow turn leaves the caller in silence for that long. Here the
 backup starts as soon as the first model has been silent for `hedge_after` seconds (VOICE_LLM_HEDGE_AFTER_S,
 1.5 s). The first model keeps going; whichever produces words or a tool call first answers the turn, and
 the other is cancelled. If the first one fails outright, the backup starts at once, as before.
@@ -10,7 +10,7 @@ the other is cancelled. If the first one fails outright, the backup starts at on
     started ──1.5 s, nothing yet──► backup started too ──► first with output speaks, the other is cancelled
 
 A slow turn is not a failure: only an error or the hard timeout marks a model unavailable (and is reported to
-agent/health.py through the usual `llm_availability_changed` event), so the next turn still asks OpenAI first.
+agent/health.py through the usual `llm_availability_changed` event), so the next turn still asks the main model first.
 On a turn that hedges both models are billed for the prompt; turns that answer within 1.5 s cost nothing extra.
 VOICE_LLM_HEDGE_AFTER_S=0 turns this off: the plain one-after-the-other fallback.
 """

@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from tests.conftest import livekit_agents_importable
+from tests.conftest import claude_eval_skip, livekit_agents_importable, use_real_llm_keys
 
 
 def _real_openai_key() -> str:
@@ -39,6 +39,10 @@ if not livekit_agents_importable():
     pytest.skip("livekit-agents can't be imported on this machine", allow_module_level=True)
 if not _real_openai_key().startswith("sk-") or _real_openai_key() == "sk-test":
     pytest.skip("no real OpenAI key (EVAL_OPENAI_API_KEY or OPENAI_API_KEY in .env)", allow_module_level=True)
+from config import settings as _settings  # noqa: E402
+
+if claude_eval_skip(_settings.VOICE_LLM_MODEL):
+    pytest.skip(claude_eval_skip(_settings.VOICE_LLM_MODEL), allow_module_level=True)
 
 from livekit.agents import AgentSession  # noqa: E402
 from livekit.plugins import openai as lk_openai  # noqa: E402
@@ -46,7 +50,6 @@ from livekit.plugins import openai as lk_openai  # noqa: E402
 from agent import session_factory  # noqa: E402
 from agent.profile import load_profile  # noqa: E402
 from agent.sales import SalesAgent, SalesCallState  # noqa: E402
-from config import settings  # noqa: E402
 from core.outbound import models as m  # noqa: E402
 from core.outbound import offers as of  # noqa: E402
 from core.outbound import persona  # noqa: E402
@@ -88,9 +91,7 @@ async def laudline(db, monkeypatch):
 
 
 async def _start(which, db, monkeypatch, research=None, offer=None):
-    key = _real_openai_key()
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", key)
-    monkeypatch.setattr(session_factory, "_openai_client", None)
+    key = use_real_llm_keys(monkeypatch)
     await db[m.LEADS].insert_one(dict(LEAD))
     state = SalesCallState(call_id="out-eval", profile=load_profile(), direction="outbound",
                            caller_phone=LEAD["phone"], attempt_id="att_eval")
@@ -252,8 +253,7 @@ async def test_send_me_an_email_confirms_the_address_first(run):
 async def test_every_simulated_test_call_scenario_passes(which, db, monkeypatch):
     from core.outbound import simulate
 
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", _real_openai_key())
-    monkeypatch.setattr(session_factory, "_openai_client", None)
+    use_real_llm_keys(monkeypatch)
     offer = _offer(which)
     failures = []
     for scenario in simulate.scenarios(offer):

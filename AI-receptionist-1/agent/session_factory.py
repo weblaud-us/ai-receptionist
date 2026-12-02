@@ -3,9 +3,10 @@ Build the AgentSession for one call (Roadmap Tasks 1.3 and 1.4.b).
 
     STT  Deepgram Flux (English, all accents) or Nova-3 (VOICE_STT_MODEL; a call switched to another
          language uses Nova-3 in it)       (fallback: OpenAI gpt-4o-mini-transcribe)
-    LLM  VOICE_LLM_MODEL, streamed, tools   (OpenAI; one warm client per process;
-                                             fallback: VOICE_LLM_FALLBACK_MODEL on Anthropic, started
-                                             alongside after VOICE_LLM_HEDGE_AFTER_S of silence)
+    LLM  VOICE_LLM_MODEL, streamed, tools   (Claude on Anthropic by default; one warm client per process;
+                                             fallback: VOICE_LLM_FALLBACK_MODEL on the other provider
+                                             (OpenAI), started alongside after VOICE_LLM_HEDGE_AFTER_S of
+                                             silence. The model name picks the provider: claude-* = Anthropic)
     TTS  VOICE_TTS_PROVIDER, then VOICE_TTS_FALLBACKS (default Cartesia, then Deepgram Aura); a voice that
          refused with a credit / key error is skipped for a while (agent/voice_health.py)
     Turn Flux's own end of turn (English on Flux), else LiveKit turn detector; Silero VAD for barge-in
@@ -52,6 +53,18 @@ STT_ATTEMPT_TIMEOUT_S = 8.0
 # pre-warms STT, LLM and TTS itself when the agent starts.
 _openai_client: Optional[openai_sdk.AsyncClient] = None
 _openai_loop: Optional[asyncio.AbstractEventLoop] = None
+_ssl_context: Any = None
+
+
+def ssl_context() -> Any:
+    """The TLS settings (CA bundle) the LLM clients share. Built once per process, in prewarm: building it
+    inside a call took ~0.4 s of CPU on the call's event loop, a stall the caller heard in the greeting."""
+    global _ssl_context
+    if _ssl_context is None:
+        import httpx
+
+        _ssl_context = httpx.create_ssl_context()
+    return _ssl_context
 
 
 def openai_client() -> openai_sdk.AsyncClient:
@@ -61,7 +74,8 @@ def openai_client() -> openai_sdk.AsyncClient:
         # connect 2 s / total 15 s: a hung provider must fail fast enough for the fallback to matter
         _openai_client = openai_sdk.AsyncClient(
             api_key=settings.OPENAI_API_KEY, max_retries=0,
-            timeout=openai_sdk.Timeout(15.0, connect=2.0))
+            timeout=openai_sdk.Timeout(15.0, connect=2.0),
+            http_client=openai_sdk.DefaultAsyncHttpxClient(verify=ssl_context()))
         _openai_loop = loop
     return _openai_client
 
@@ -303,40 +317,106 @@ def build_tts(p: VoiceProfile, language: Optional[str] = None) -> Any:
     return engines[0] if len(engines) == 1 else StickyFallbackAdapter(engines)
 
 
-def _fallback_llm() -> Optional[Any]:
-    """A second LLM on a different provider, so an OpenAI outage is survivable. None = not configured."""
-    if not (settings.ANTHROPIC_API_KEY and settings.VOICE_LLM_FALLBACK_MODEL):
-        return None
-    from livekit.plugins import anthropic   # lazy: only deployments with the key load the plugin
+def is_claude(model: str) -> bool:
+    """Claude models run on Anthropic; every other model name runs on OpenAI."""
+    return model.strip().lower().startswith("claude")
 
-    return anthropic.LLM(
-        model=settings.VOICE_LLM_FALLBACK_MODEL,
+
+# Effort for Claude on a call: a receptionist's turns are short, and every second of thinking is silence
+# the caller hears. Older models take no `effort` (the API rejects it), so it is only sent from 4.6 on.
+CLAUDE_VOICE_EFFORT = "low"
+CLAUDE_NO_EFFORT = ("claude-3", "claude-haiku-4", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-opus-4-0",
+                    "claude-opus-4-1")
+CLAUDE_MAX_TOKENS = 2048          # thinking counts towards it: room for a short think and a spoken reply
+
+_anthropic_client: Any = None
+_anthropic_loop: Optional[asyncio.AbstractEventLoop] = None
+
+
+def anthropic_client() -> Any:
+    """One Anthropic client per worker process, like openai_client(): the connection stays warm between calls."""
+    global _anthropic_client, _anthropic_loop
+    import anthropic as anthropic_sdk     # lazy: only deployments that use Claude load it
+
+    loop = asyncio.get_running_loop()
+    if _anthropic_client is None or _anthropic_loop is not loop:
+        _anthropic_client = anthropic_sdk.AsyncClient(
+            api_key=settings.ANTHROPIC_API_KEY, max_retries=0,
+            timeout=anthropic_sdk.Timeout(15.0, connect=2.0),
+            http_client=anthropic_sdk.DefaultAsyncHttpxClient(verify=ssl_context()))
+        _anthropic_loop = loop
+    return _anthropic_client
+
+
+def _claude_llm(model: str) -> Optional[Any]:
+    if not settings.ANTHROPIC_API_KEY:
+        return None
+    from livekit.plugins import anthropic
+    from livekit.plugins.anthropic import llm as anthropic_llm
+
+    # Claude 4.6 and later reject a reply that ends on an assistant message (prefill) with a 400. The plugin
+    # only knows the 4.6 names, so it would send one after e.g. a greeting said with session.say().
+    if not anthropic_llm._model_disables_prefill(model):
+        anthropic_llm._NO_PREFILL_PATTERNS = (*anthropic_llm._NO_PREFILL_PATTERNS, model)
+
+    send_effort = not model.startswith(CLAUDE_NO_EFFORT)
+
+    class VoiceClaude(anthropic.LLM):
+        def chat(self, *, extra_kwargs: Any = NOT_GIVEN, **kwargs: Any) -> Any:
+            extra = dict(extra_kwargs) if isinstance(extra_kwargs, dict) else {}
+            if send_effort:
+                extra.setdefault("output_config", {"effort": CLAUDE_VOICE_EFFORT})
+            return super().chat(extra_kwargs=extra, **kwargs)
+
+    # No temperature: Claude Haiku 5.5 and later reject any value but the default (400).
+    return VoiceClaude(
+        model=model,
         api_key=settings.ANTHROPIC_API_KEY,
-        temperature=settings.VOICE_LLM_TEMPERATURE,
+        client=anthropic_client(),
+        max_tokens=CLAUDE_MAX_TOKENS,
         parallel_tool_calls=True,
-        caching="ephemeral",
-        max_retries=0,
+        caching="ephemeral",           # system prompt, tools and the conversation so far are cached
     )
 
 
-def build_llm(p: VoiceProfile) -> Any:
-    primary = lk_openai.LLM(
-        model=p.llm_model,
+def _openai_llm(model: str, p: VoiceProfile) -> Any:
+    return lk_openai.LLM(
+        model=model,
         client=openai_client(),
         temperature=settings.VOICE_LLM_TEMPERATURE,
         parallel_tool_calls=True,
         prompt_cache_key=f"voice-{p.business_id}",   # same static prefix → cache hits across calls
         store=settings.OPENAI_STORE,                  # health data: never kept for OpenAI evals/distillation
     )
-    fallback = _fallback_llm()
-    if fallback is None:
-        return primary
+
+
+def llm_alone(model: str, p: VoiceProfile) -> Optional[Any]:
+    """One model, no backup (evals compare models with it). None = its provider's key is not set."""
+    return _claude_llm(model) if is_claude(model) else _openai_llm(model, p)
+
+
+def llm_chain(p: VoiceProfile) -> list[str]:
+    """The business's model first (its own setting, else VOICE_LLM_MODEL), then a backup on the OTHER provider,
+    so one provider's outage is survivable: VOICE_LLM_FALLBACK_MODEL, or VOICE_LLM_MODEL when the business's
+    own model is already on the fallback's provider."""
+    main = p.llm_model
+    backup = next((m for m in (settings.VOICE_LLM_FALLBACK_MODEL, settings.VOICE_LLM_MODEL)
+                   if m and is_claude(m) != is_claude(main)), "")
+    return [m for m in (main, backup) if m]
+
+
+def build_llm(p: VoiceProfile) -> Any:
+    llms = [llm for llm in (llm_alone(m, p) for m in llm_chain(p)) if llm is not None]
+    if not llms:
+        raise RuntimeError("No LLM configured: set ANTHROPIC_API_KEY or OPENAI_API_KEY")
+    if len(llms) == 1:
+        return llms[0]
     # No retry on the failed LLM (the caller is waiting): go straight to the next one.
     if settings.VOICE_LLM_HEDGE_AFTER_S > 0:
         # A slow first token starts the fallback alongside, instead of 6 s of silence (agent/llm_race.py).
-        return HedgedFallbackAdapter([primary, fallback], hedge_after=settings.VOICE_LLM_HEDGE_AFTER_S,
+        return HedgedFallbackAdapter(llms, hedge_after=settings.VOICE_LLM_HEDGE_AFTER_S,
                                      attempt_timeout=LLM_ATTEMPT_TIMEOUT_S)
-    return lk_llm.FallbackAdapter([primary, fallback], attempt_timeout=LLM_ATTEMPT_TIMEOUT_S)
+    return lk_llm.FallbackAdapter(llms, attempt_timeout=LLM_ATTEMPT_TIMEOUT_S)
 
 
 FLUX_MIN_DELAY = 0.0                 # Flux already waited for the end of the turn: don't wait again
@@ -390,11 +470,15 @@ def interrupt_min_duration(channel: str = "phone") -> float:
     return settings.VOICE_INTERRUPT_MIN_DURATION
 
 
-def noise_filter(channel: str) -> Any:
-    """LiveKit Cloud background-voice cancellation: the telephony model for 8 kHz SIP audio, the
-    full-band one for browser calls (the landing-page demo and test calls are often a laptop in an
-    open office). None when VOICE_NOISE_CANCELLATION is off."""
+def noise_filter(channel: str, *, echo_guard: bool = False) -> Any:
+    """LiveKit Cloud background-voice cancellation: the telephony model for 8 kHz SIP audio. Browser calls get
+    none (2026-12-01 owner call): the browser already suppresses noise and echo, and LiveKit loads the model
+    when the caller's audio opens, ~1.4 s of CPU on the call that delayed or broke up the greeting.
+    `echo_guard`: the full-band model anyway, for the sales test call, where the agent otherwise hears itself
+    on a tester's laptop speakers. None when VOICE_NOISE_CANCELLATION is off."""
     if not settings.VOICE_NOISE_CANCELLATION:
+        return None
+    if channel != "phone" and not echo_guard:
         return None
     from livekit.plugins import noise_cancellation
 
