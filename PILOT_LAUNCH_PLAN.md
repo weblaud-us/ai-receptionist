@@ -1,0 +1,141 @@
+# Pilot launch plan: UK + Ireland now, Spain next
+
+Started 2026-12-02. Goal: put LaudLine in front of a few existing clients on the current server, then do
+the full production launch once 3–5 practices are happy with it.
+
+- **Server:** the existing dev-server stack in Germany (`laudline.weblaud.com`, `./deploy/dev-server.sh`),
+  with the existing credentials. EU data stays in the EU; UK calls are fast from Germany.
+- **Markets, in order:** UK + Ireland (English) now → Spain (first non-English market) → other EU
+  countries one at a time. Australia stays in the product, but expect slower replies from a German server.
+- **Who:** 🧑 = you (accounts, servers, clients), 🤖 = Claude (code). Tick each box when it's done.
+
+---
+
+## Phase 0 — Commit the pending work 🤖
+
+About 58 changed files from earlier sessions were uncommitted on `main`.
+
+- [ ] Backend tests pass (`pytest` in `AI-receptionist-1/`)
+- [ ] Frontend type check passes (dashboard, platform-dashboard, landing page)
+- [ ] Committed in logical groups (voice, phone numbers, landing page, deploy/config)
+- [ ] Pushed to `origin/main`
+
+## Phase 1 — Make the Germany server safe for real clients 🧑
+
+Real patients' calls will go through this server, so close the gaps that only mattered a little in testing.
+
+- [ ] **No laptop worker on the live LiveKit project.** Don't run `start.bat` (the voice worker) while the
+      pilot is live: LiveKit can hand a real call to your laptop. Long term: a separate LiveKit project for
+      local work.
+- [ ] **Decide about the shared database.** Local `.env` writes into the live database (`hotel_ai_dev`).
+      Either keep it (links e-mailed from your laptop keep opening live accounts) or give local its own
+      database name. Either way: no test bookings or fake patients under a real client's practice.
+- [ ] **Backups.** Atlas → the cluster → check the tier. M0/M2/M5 have no continuous backup: move to M10, or
+      schedule a nightly `mongodump` to storage outside the server.
+- [ ] **Uptime alert.** A free monitor (UptimeRobot or Better Stack) on
+      `https://api.laudline.weblaud.com/readyz` every minute, alerting your phone.
+- [ ] **Sentry** is receiving errors from the API and the worker (trigger one test error and look).
+- [ ] **Don't change `SECRET_KEY`.** `TOKEN_ENCRYPTION_KEY` isn't set, so stored secrets (calendar tokens,
+      two-factor, clinical notes) are encrypted with a key made from `SECRET_KEY`. Changing it makes them
+      unreadable. Carry it over to production later.
+- [ ] **Flags off** in `AI-receptionist-1/.env` on the server: `SIGNUP_ENABLED=false`,
+      `NUMBER_PROVISIONING_ENABLED=false`, `OUTBOUND_DIALER_ENABLED=false` (you onboard pilot clients
+      yourself).
+- [ ] **Deploy rule:** run `./deploy/dev-server.sh` only after practices close (one voice worker: a rebuild
+      waits for live calls to end), and only after tests pass.
+- [ ] **Pilot agreement** with each practice: what LaudLine does, that calls are transcribed (not
+      recorded), where data is stored (Germany, EU), and the DPA from the platform's legal pages.
+
+## Phase 2 — Ireland in the product 🤖
+
+Today the product offers only Australia and the UK (UI-only enforcement plus some backend lists). Ireland
+is English-speaking and in the EU: same agent, but every call says "I'm an AI assistant" up front
+(EU AI Act; `core/compliance/ai_disclosure.py` already does this for country `IE`).
+
+**Backend (`AI-receptionist-1/`)**
+- [ ] `core/prompts/verticals/dental.py`: `IE` in `DENTAL_COUNTRIES`; Irish emergency lines (112 or 999,
+      nearest emergency department; out-of-hours GP service for non-life-threatening advice ⚠ verify)
+- [ ] An Irish practice type for public schemes: medical card (DTSS) and PRSI Dental Treatment Benefit,
+      with a facts line ("the team confirms eligibility; never promise what's covered")
+- [ ] `core/phone.py`: `IE` in `MARKETS` (national Irish numbers parse)
+- [ ] `core/tenancy/models.py`: `IE` in `CALL_NOTICE_COUNTRIES`
+- [ ] `routers/signup.py`: Irish practices are charged in EUR
+- [ ] `core/voices.py`: Irish practices default to the British voice until an Irish one is picked
+- [ ] `core/services/numbers.py`: number orders for Ireland (Twilio regulatory bundle details: CRO
+      company number)
+- [ ] `core/compliance/legal_docs.py`: the price table shows EUR next to AUD and GBP
+- [ ] Tests: IE practice gets the up-front AI line, the Irish emergency lines, EUR, Dublin time zone
+
+**Frontends**
+- [ ] `packages/shared/src/lib/dental.ts`: Ireland in `DENTAL_COUNTRIES`, `Europe/Dublin` default time zone,
+      Irish practice type
+- [ ] `packages/shared/src/lib/format.ts`: `EUR` in `CURRENCIES`
+- [ ] `platform-dashboard/src/pages/NewBusiness.tsx`: EUR for Irish practices
+- [ ] Signup, onboarding, settings and the number picker show Ireland
+- [ ] Landing page: Ireland mentioned with EUR prices (`landing-page/src/data/regions.ts`)
+- [ ] Type check and frontend tests pass
+
+**You 🧑**
+- [ ] Twilio: an Irish regulatory bundle, then buy an Irish number (+353) for each Irish practice
+- [ ] Listen to an Irish test call: the AI line sounds natural right after the greeting
+
+## Phase 3 — Onboard the UK and Irish pilot practices 🧑
+
+For each practice:
+- [ ] Created in the platform admin (country GB or IE, dental, practice type, time zone)
+- [ ] Phone number assigned; transfer number set (the front desk or the dentist's mobile)
+- [ ] Opening hours, Knowledge, Treatments & fees filled in (fees only where the practice is happy to quote)
+- [ ] **Assistant → Say it like this:** dentists' names, the street and suburb, treatments
+- [ ] 3–5 test calls from your phone: booking, a fee question, an emergency, "can I speak to someone"
+- [ ] Owner invited to the dashboard; walk them through Calls and Messages
+- [ ] Call forwarding set to **no answer / busy** only at first (their front desk still answers first)
+- [ ] After a week: offer after-hours or all-calls forwarding if they're happy
+
+## Phase 4 — Recognise the caller's language 🤖
+
+Today every call starts on Deepgram Flux, which only understands English. A caller who speaks Bangla or
+Hindi gets written down as wrong English words, so the agent can't tell, until they ask in English.
+
+- [ ] For the caller's first few turns, send their audio (in the background, beside Flux) to a speech model
+      that returns the language as well as the words (e.g. OpenAI `whisper-1`, verbose output ⚠ verify)
+- [ ] Only act on a clear result in a language the call can switch to (`core/languages.py`); never on
+      accented English (Bangladeshi- and Indian-accented English must stay English)
+- [ ] The agent **asks in that language** first ("আপনি কি বাংলায় কথা বলতে চান?"); on yes it switches
+      (`switch_language`), on no it carries on in English
+- [ ] After the switch, what the caller already said (transcribed in their language) goes to the agent, so
+      they don't have to repeat it
+- [ ] No extra delay for English callers (measured with `scripts/latency_report.py`)
+- [ ] Tests, plus eval cases: Bangla first words, Hindi first words, accented English (no switch)
+- [ ] 🧑 Live check: call and speak Bangla, then Hindi, then accented English
+
+## Phase 5 — Spanish as a practice's main language, then the Spanish client 🤖 → 🧑
+
+A Spanish practice's callers must hear Spanish from the first word.
+
+- [ ] A per-practice **main language** setting (default English), in the platform admin and the dashboard
+- [ ] Greeting, the AI line ("Soy un asistente de IA"), the transcription notice and other fixed phrases
+      translated (Spanish first; built so other languages are a table entry)
+- [ ] Speech-to-text in Spanish from the first word (Deepgram Nova-3 `es`); Spanish voice (Cartesia) picked
+      by ear with `scripts/voice_bakeoff.py`
+- [ ] Prompt: "speak Spanish"; switching to English still works when a caller asks
+- [ ] Fillers ("hmm", "vale") in Spanish, or switched off for Spanish
+- [ ] Spain in the product: `ES` country, EUR, `Europe/Madrid`, emergency 112, private practice type
+- [ ] Decide 🧑: staff summaries and e-mails in Spanish or English for this practice
+- [ ] Tests and Spanish eval cases (booking, fees, emergency, "¿eres una persona?")
+- [ ] 🧑 Twilio Spanish regulatory bundle and a Spanish number
+- [ ] 🧑 Onboard the Spanish client (Phase 3 checklist), test calls in Spanish first
+
+## Phase 6 — Run the pilot (weekly) 🧑
+
+- [ ] **Voice quality** page: reply times, audio stalls, voice switches, how often callers ask "are you an AI?"
+- [ ] **Transcript review**: anything robotic, wrong or unhelpful → an eval case (`tests/evals/cases/`)
+- [ ] Each practice's **Unanswered questions** answered in their Knowledge
+- [ ] A short call with each practice owner every 2 weeks: what they like, what's missing
+- [ ] Count happy practices: **3–5 → Phase 7**
+
+## Phase 7 — Full production launch (later)
+
+When 3–5 practices are happy, follow the production setup: [deploy/README.md](deploy/README.md) and
+[docs/PRODUCTION_CHECKLIST.md](docs/PRODUCTION_CHECKLIST.md) (new production keys, a production server per
+region, tag-based deploys, monitoring, legal sign-off). Pilot data moves to the production database with
+the same `SECRET_KEY` (or an explicit `TOKEN_ENCRYPTION_KEY` that includes the old key).
