@@ -62,7 +62,8 @@ def is_down(provider: str) -> bool:
     return provider in _down
 
 
-async def load(providers: Iterable[str] = ("cartesia", "elevenlabs", "deepgram", "openai", "kokoro")) -> None:
+async def load(providers: Iterable[str] = ("speechify", "cartesia", "elevenlabs", "deepgram", "openai",
+                                           "kokoro")) -> None:
     """Read the shared marks into this process. Never raises; without Redis nothing is ever skipped."""
     r = redis_store.get_redis()
     if r is None:

@@ -105,7 +105,7 @@ async def test_tts_primary_with_fallback(monkeypatch):
 
 def _voices(monkeypatch, **kw):
     """Every voice off, then only the ones given on (keys / Kokoro URL / order)."""
-    for name, val in {"ELEVENLABS_API_KEY": "", "CARTESIA_API_KEY": "", "DEEPGRAM_API_KEY": "",
+    for name, val in {"ELEVENLABS_API_KEY": "", "CARTESIA_API_KEY": "", "DEEPGRAM_API_KEY": "", "SPEECHIFY_API_KEY": "",
                       "KOKORO_BASE_URL": "", "OPENAI_API_KEY": "", **kw}.items():
         monkeypatch.setattr(settings, name, val)
 
@@ -855,3 +855,83 @@ def test_spotting_starts_only_for_english_practices_with_it_switched_on(monkeypa
     assert isinstance(_call_state(ctx, caller, load_profile()).spotter, language_spot.LanguageSpotter)
     monkeypatch.setattr(settings, "VOICE_LANGUAGE_DETECT", False)
     assert _call_state(ctx, caller, load_profile()).spotter is None
+
+
+def _speechify_practice(country: str, voice_provider: str = "speechify", voice_id: str = "", lang: str = "en-GB"):
+    from types import SimpleNamespace
+
+    base = load_profile()
+    agent = base.tenant.agent.model_copy(update={"voice_provider": voice_provider, "voice_id": voice_id})
+    tenant = base.tenant.model_copy(update={"agent": agent, "country": country})
+    return SimpleNamespace(tenant=tenant, voice_provider=voice_provider, voice_id=voice_id, tts_language=lang)
+
+
+def test_speechify_simba_3_5_is_the_main_voice_in_the_practices_accent(monkeypatch):
+    """2026-12-03: Speechify Simba 3.5 speaks first, Deepgram Aura then Cartesia behind it. A UK or Irish practice
+    gets the British voice; a voice id picked for another provider never reaches Speechify."""
+    from livekit.agents import tts as lk_tts
+    from livekit.plugins import speechify
+
+    _voices(monkeypatch, VOICE_TTS_PROVIDER="speechify", VOICE_TTS_FALLBACKS="deepgram,cartesia",
+            SPEECHIFY_API_KEY="sk-speechify", DEEPGRAM_API_KEY="dg-test", CARTESIA_API_KEY="ca-test",
+            SPEECHIFY_MODEL="simba-3.5", SPEECHIFY_VOICE_ID="harper_32", SPEECHIFY_VOICE_ID_GB="beatrice_32",
+            SPEECHIFY_VOICE_ID_AU="")
+    gb = _speechify_practice("GB")
+    assert session_factory.tts_chain(gb) == ["speechify", "deepgram", "cartesia"]
+    tts = session_factory._tts_for("speechify", gb)
+    assert isinstance(tts, speechify.TTS)
+    assert tts._opts.model == "simba-3.5" and tts._opts.voice_id == "beatrice_32" and tts._opts.language == "en-GB"
+    assert tts._opts.text_normalization is False          # agent/speech.py already wrote the numbers out
+    assert session_factory._tts_for("speechify", _speechify_practice("IE", lang="en-IE"))._opts.voice_id == "beatrice_32"
+    assert session_factory._tts_for("speechify", _speechify_practice("AU", lang="en-AU"))._opts.voice_id == "harper_32"
+    # The practice's own Speechify voice wins; an Aura model name stored for Deepgram is never sent to Speechify.
+    assert session_factory._tts_for("speechify", _speechify_practice("GB", voice_id="imogen_32"))._opts.voice_id == \
+        "imogen_32"
+    assert session_factory._tts_for("speechify", _speechify_practice("GB", "deepgram", "aura-2-pandora-en")
+                                    )._opts.voice_id == "beatrice_32"
+    assert session_factory.spoken_voice(gb) == "speechify:beatrice_32"
+    assert isinstance(session_factory.build_tts(gb), lk_tts.FallbackAdapter)
+    # Without a key it is skipped, and the call starts on Deepgram.
+    monkeypatch.setattr(settings, "SPEECHIFY_API_KEY", "")
+    assert session_factory.tts_chain(gb) == ["deepgram", "cartesia"]
+
+
+def test_simba_3_5_streams_instead_of_waiting_for_each_whole_sentence():
+    """livekit-plugins-speechify 1.8.6 only streamed simba-3.0 / 3.2; any other model took the unstreamed route."""
+    from livekit.plugins.speechify import tts as speechify_tts
+
+    assert speechify_tts._supports_streaming_marks("simba-3.5")
+    assert speechify_tts._supports_streaming_marks("simba-3.2")
+    assert not speechify_tts._supports_streaming_marks("simba-english")
+
+
+def test_a_switched_call_stays_on_speechify_only_in_a_language_simba_speaks(monkeypatch):
+    from livekit.agents import tts as lk_tts
+    from livekit.plugins import cartesia, speechify
+
+    _voices(monkeypatch, VOICE_TTS_PROVIDER="speechify", VOICE_TTS_FALLBACKS="deepgram,cartesia",
+            SPEECHIFY_API_KEY="sk-speechify", DEEPGRAM_API_KEY="dg-test", CARTESIA_API_KEY="ca-test")
+    p = _speechify_practice("GB")
+    assert session_factory.tts_chain(p, "es") == ["speechify", "cartesia"]       # Deepgram's voices: English only
+    tts = session_factory.build_tts(p, language="es")
+    assert isinstance(tts, lk_tts.FallbackAdapter)
+    main, backup = tts._tts_instances
+    assert isinstance(main, speechify.TTS) and main._opts.language == "es" and isinstance(backup, cartesia.TTS)
+    # Kannada: Cartesia speaks it, Simba 3.5 doesn't, so Speechify sits this call out.
+    assert session_factory._tts_for("speechify", p, "kn") is None
+    assert isinstance(session_factory.build_tts(p, language="kn"), cartesia.TTS)
+    # Bengali: Simba 3.5 lists it but it sounded poor (2026-12-03), so Cartesia speaks it.
+    assert session_factory._tts_for("speechify", p, "bn") is None
+    assert isinstance(session_factory.build_tts(p, language="bn"), cartesia.TTS)
+    monkeypatch.setattr(settings, "SPEECHIFY_LANGUAGES_OFF", "bn, ES")
+    assert session_factory._tts_for("speechify", p, "es-ES") is None
+
+
+def test_a_switched_call_skips_speechify_when_its_model_cant_speak_the_language(monkeypatch):
+    monkeypatch.setattr(settings, "SPEECHIFY_LANGUAGES_OFF", "")
+    monkeypatch.setattr(settings, "SPEECHIFY_MODEL", "simba-3.5")
+    assert session_factory.speechify_speaks("es") and session_factory.speechify_speaks("hi")
+    monkeypatch.setattr(settings, "SPEECHIFY_MODEL", "simba-3.0")
+    assert session_factory.speechify_speaks("es") and not session_factory.speechify_speaks("hi")
+    monkeypatch.setattr(settings, "SPEECHIFY_MODEL", "simba-3.2")                 # English only
+    assert not session_factory.speechify_speaks("es") and session_factory.speechify_speaks("en-GB")

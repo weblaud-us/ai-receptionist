@@ -100,6 +100,7 @@ def _preload_call_modules() -> None:
     # and the end-of-call recovery code.
     names = ["numpy", "livekit.agents.voice.background_audio", "agent.humanize", "core.languages",
              "livekit.agents.voice.generation", "livekit.plugins.deepgram", "livekit.plugins.cartesia",
+             "livekit.plugins.speechify", "speechify.audio.client",
              "redis.asyncio.connection", "sentry_sdk.tracing_utils", "core.dedupe", "core.services.recovery",
              "agent.language_spot", "wave"]
     if settings.VOICE_NOISE_CANCELLATION:

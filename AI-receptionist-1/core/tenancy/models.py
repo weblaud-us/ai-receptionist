@@ -102,7 +102,9 @@ class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     name: str = "Aria"
-    voice_provider: Literal["elevenlabs", "cartesia", "openai", "deepgram"] = "deepgram"   # the platform's voice
+    # "deepgram" stays the stored default: a practice with no agent settings must not depend on a key that may
+    # be missing. New AU / UK / IE practices get the platform's main voice (core/services/tenant_admin.py).
+    voice_provider: Literal["speechify", "elevenlabs", "cartesia", "openai", "deepgram"] = "deepgram"
     voice_id: str = ""                       # empty → provider default from settings
     language: str = "en-US"                  # TTS / reply language
     stt_language: str = "en-US"              # "multi" for code-switching callers

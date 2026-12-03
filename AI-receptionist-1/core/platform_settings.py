@@ -61,11 +61,21 @@ class Spec:
     legal: bool = False
     list: bool = False          # a comma-separated list, edited as chips
     restart: bool = False       # only read when a process starts
+    labels: tuple = ()          # ((value, label), …): what a choice shows instead of its raw value
+    options_from: str = ""      # a text setting picked from a live list (OPTION_SOURCES), e.g. Speechify's voices
+    blank: str = ""             # with options_from: the label of the empty value (empty = no empty option)
 
 
 VOICE, SALES, BILLING, SITE, LEGAL = ("Voice & AI", "Sales dialer", "Signup, trial & billing",
                                       "Site, support & reports", "Compliance")
 GROUPS = (VOICE, SALES, BILLING, SITE, LEGAL)
+
+
+SPEECHIFY_MODEL_LABELS = (
+    ("simba-3.5", "Simba 3.5 (recommended): 48 languages"),
+    ("simba-3.2", "Simba 3.2: English only, quickest first word"),
+    ("simba-3.0", "Simba 3.0: English, German, Spanish, French, Italian, Portuguese"),
+)
 
 
 def _specs(group: str, rows: Iterable[tuple], **common: Any) -> Dict[str, Spec]:
@@ -97,6 +107,19 @@ EDITABLE: Dict[str, Spec] = {
         ("VOICE_TTS_PROVIDER", "Main voice provider"),
         ("VOICE_TTS_FALLBACKS", "Backup voice providers", "In order. A provider without a key is skipped.",
          {"list": True}),
+        ("SPEECHIFY_MODEL", "Speechify model",
+         "A call switched to a language the model can't speak goes to the next voice.",
+         {"labels": SPEECHIFY_MODEL_LABELS}),
+        ("SPEECHIFY_VOICE_ID", "Speechify default voice", "Every practice that hasn't picked its own voice.",
+         {"options_from": "speechify_voices"}),
+        ("SPEECHIFY_VOICE_ID_AU", "Speechify voice, Australia", "",
+         {"options_from": "speechify_voices", "blank": "Same as the default voice"}),
+        ("SPEECHIFY_VOICE_ID_GB", "Speechify voice, UK and Ireland", "",
+         {"options_from": "speechify_voices", "blank": "Same as the default voice"}),
+        ("SPEECHIFY_LANGUAGES_OFF", "Languages Speechify doesn't speak",
+         "Language codes (bn = Bengali). A call in one of them uses the backup voice (Cartesia).", {"list": True}),
+        ("SPEECHIFY_TEXT_NORMALIZATION", "Speechify text normalisation",
+         "Off: the agent already writes numbers out, and on adds about a second before each reply."),
         ("CARTESIA_MODEL", "Cartesia model"),
         ("CARTESIA_SPEED", "Cartesia speed", "0 = normal."),
         ("CARTESIA_VOICE_ID", "Cartesia default voice"),
@@ -368,6 +391,7 @@ def reset_for_tests() -> None:
     for key in list(_applied):
         setattr(settings, key, BOOT_VALUES[key])
     _applied.clear()
+    _options.clear()
     _state.update(loaded_at=0.0, rev=0, values={}, updated_at=None, updated_by="", read_ok=False)
 
 
@@ -476,12 +500,61 @@ def _describe(key: str) -> Dict[str, Any]:
         item["type"], item["choices"] = "choice", [c for c in get_args(ann)]
     else:
         item["type"] = "list" if spec.list else "text"
+    if spec.options_from and _options.get(spec.options_from):
+        # A live list (Speechify's voices). The current value is always offered, so a voice that left the
+        # catalogue (or one pasted into .env) still shows and can be kept.
+        pairs = list(_options[spec.options_from])
+        if spec.blank:
+            pairs.insert(0, ("", spec.blank))
+        known = {v for v, _ in pairs}
+        for extra in (getattr(settings, key), field.default):
+            if extra not in known:
+                pairs.append((extra, f"{extra} (not in the list)"))
+                known.add(extra)
+        item["type"], item["choices"] = "choice", [v for v, _ in pairs]
+        item["choice_labels"] = {v: label for v, label in pairs}
+    elif spec.labels:
+        item["choice_labels"] = dict(spec.labels)
     stored = _state["values"]
     item["value"] = getattr(settings, key)
     item["env_value"] = BOOT_VALUES[key]
     item["default"] = field.default
     item["source"] = "admin" if key in stored else (".env" if key in _FROM_ENV else "default")
     return item
+
+
+# ── Live option lists ────────────────────────────────────────────────────────
+
+OPTIONS_TIMEOUT_S = 5.0
+_options: Dict[str, List[tuple]] = {}
+
+
+def _voice_label(v: Dict[str, Any]) -> str:
+    bits = [b for b in (v.get("gender"), v.get("accent")) if b]
+    pick = " · Speechify pick" if v.get("staff_pick_rank") else ""
+    return f"{v['name']}" + (f" ({', '.join(bits)})" if bits else "") + pick
+
+
+async def _speechify_voices() -> List[tuple]:
+    from core.integrations import speechify
+
+    return [(v["voice_id"], _voice_label(v)) for v in await speechify.list_voices()]
+
+
+OPTION_SOURCES = {"speechify_voices": _speechify_voices}
+
+
+async def load_options() -> None:
+    """Fill the live lists the admin page picks from (cached by each source). A source that is down or not set
+    up keeps its last list, or none: its settings then show as plain text fields. Never raises."""
+    for name, source in OPTION_SOURCES.items():
+        try:
+            rows = await asyncio.wait_for(source(), OPTIONS_TIMEOUT_S)
+        except Exception:
+            logger.warning("Settings option list %s failed", name, exc_info=True)
+            continue
+        if rows:
+            _options[name] = rows
 
 
 def view() -> Dict[str, Any]:

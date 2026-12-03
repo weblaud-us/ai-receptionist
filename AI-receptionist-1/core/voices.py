@@ -1,15 +1,16 @@
 """
 Voices by provider and country.
 
-Cartesia (Sonic-3) is the platform's main voice; Deepgram Aura sits behind it as the fallback
-(ElevenLabs stays available for a business that picks it). Each provider has an accent-matched default for AU and UK practices, so a
+Speechify Simba 3.5 is the platform's main voice (2026-12-03); Deepgram Aura, then Cartesia (Sonic-3) sit
+behind it as fallbacks (ElevenLabs stays available for a business that picks it). Each provider has an accent-matched default for AU and UK practices, so a
 practice that never picked a voice — or whose own voice is on another provider — still sounds like
 its own front desk, whichever engine is speaking. A voice id is only ever sent to its own provider.
 
 Deepgram voices are listed here: Flux TTS ("flux-<voice>-en", served on /v2/speak) and Aura-2
 ("aura-2-<voice>-en", /v1/speak). The id is the model name. ⚠ VERIFY both against Deepgram's current
 catalogues before a release. Defaults come from settings (CARTESIA_VOICE_ID_AU / _GB,
-DEEPGRAM_TTS_MODEL[_AU / _GB], ELEVENLABS_VOICE_ID_AU / _GB), picked by ear with scripts/voice_bakeoff.py.
+DEEPGRAM_TTS_MODEL[_AU / _GB], ELEVENLABS_VOICE_ID_AU / _GB, SPEECHIFY_VOICE_ID[_AU / _GB]), picked by ear
+with scripts/voice_bakeoff.py (Speechify: its staff picks per locale, GET /v1/voices).
 """
 
 from __future__ import annotations
@@ -59,6 +60,9 @@ FLUX_VOICES: List[Dict[str, Any]] = [
 # The Aura voice a practice in this country had before Flux (scripts/upgrade_voices.py treats it as
 # "nobody chose it").
 AURA_DEFAULT_FOR_COUNTRY = {"AU": "aura-2-theia-en", "GB": "aura-2-pandora-en", "IE": "aura-2-pandora-en"}
+# The providers the platform's main voice can be (VOICE_TTS_PROVIDER): new practices start on it, and
+# scripts/upgrade_voices.py moves practices that never picked a voice between them.
+PLATFORM_VOICES = ("speechify", "cartesia", "deepgram")
 # Countries without voices of their own borrow a neighbour's: Irish practices get the British voice until an
 # Irish one is picked (scripts/voice_bakeoff.py).
 VOICE_COUNTRY = {"IE": "GB"}
@@ -86,6 +90,9 @@ def default_voice(provider: str, country: str = "") -> str:
     "" = let the provider use its own default."""
     c = (country or "").upper()
     c = VOICE_COUNTRY.get(c, c)
+    if provider == "speechify":
+        by_country = {"AU": settings.SPEECHIFY_VOICE_ID_AU, "GB": settings.SPEECHIFY_VOICE_ID_GB}
+        return by_country.get(c) or settings.SPEECHIFY_VOICE_ID
     if provider == "elevenlabs":
         by_country = {"AU": settings.ELEVENLABS_VOICE_ID_AU, "GB": settings.ELEVENLABS_VOICE_ID_GB}
         return by_country.get(c) or settings.ELEVENLABS_VOICE_ID

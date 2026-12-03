@@ -7,8 +7,9 @@ Build the AgentSession for one call (Roadmap Tasks 1.3 and 1.4.b).
                                              fallback: VOICE_LLM_FALLBACK_MODEL on the other provider
                                              (OpenAI), started alongside after VOICE_LLM_HEDGE_AFTER_S of
                                              silence. The model name picks the provider: claude-* = Anthropic)
-    TTS  VOICE_TTS_PROVIDER, then VOICE_TTS_FALLBACKS (default Cartesia, then Deepgram Aura); a voice that
-         refused with a credit / key error is skipped for a while (agent/voice_health.py)
+    TTS  VOICE_TTS_PROVIDER (default Speechify Simba 3.5), then VOICE_TTS_FALLBACKS (default Deepgram Aura,
+         then Cartesia); a voice that refused with a credit / key error is skipped for a while
+         (agent/voice_health.py)
     Turn Flux's own end of turn (English on Flux), else LiveKit turn detector; Silero VAD for barge-in
          (VAD loaded once per process in prewarm)
 
@@ -31,7 +32,8 @@ from livekit.agents import NOT_GIVEN, AgentSession, inference
 from livekit.agents import llm as lk_llm
 from livekit.agents import stt as lk_stt
 from livekit.agents import tts as lk_tts
-from livekit.plugins import cartesia, deepgram, elevenlabs
+from livekit.plugins import cartesia, deepgram, elevenlabs, speechify
+from livekit.plugins.speechify import tts as speechify_tts
 from livekit.plugins import openai as lk_openai
 
 from agent import voice_health
@@ -166,7 +168,59 @@ def _elevenlabs_settings() -> Any:
     return elevenlabs.VoiceSettings(**kwargs)
 
 
-MULTILINGUAL_TTS = ("cartesia", "elevenlabs", "openai")   # voices that can speak a language other than English
+MULTILINGUAL_TTS = ("speechify", "cartesia", "elevenlabs", "openai")   # voices that can speak another language
+
+# Simba 3.5's languages (docs.speechify.ai, language support, 2026-12-03). A call switched to a language outside
+# this set, or in SPEECHIFY_LANGUAGES_OFF (Bengali: poor on Simba 3.5), skips Speechify and goes to the next voice
+# (Cartesia), which covers it.
+SPEECHIFY_LANGUAGES = frozenset(
+    "ar be bn bs my ca zh hr cs da nl en fi fr ka de el gu he hi hu id it ja kk ko la ms mr no fa pl pt ro ru sr sk "
+    "sl es sv tl ta te th tr uk ur vi".split())
+# Models without the streaming route (one request per sentence, the whole clip before the first sound).
+SPEECHIFY_LEGACY_MODELS = ("simba-english", "simba-multilingual")
+
+
+def _speechify_streams(model: Any) -> bool:
+    """livekit-plugins-speechify 1.8.6 only streams the models it knew (simba-3.0 / 3.2), so simba-3.5 would take
+    the slow, unstreamed route: the whole sentence rendered before the caller hears any of it. Every model but
+    the legacy ones streams (the plugin's own rule from 1.9 on)."""
+    return not isinstance(model, str) or model not in SPEECHIFY_LEGACY_MODELS
+
+
+speechify_tts._supports_streaming_marks = _speechify_streams
+_speechify_voice_warning = speechify_tts._warn_voice_model_compat
+
+
+def _speechify_voice_check(voice_id: str, model: Any) -> None:
+    """The 1.8.6 plugin warns on every call that a "*_32" voice may not suit any model but simba-3.2. Simba 3.5
+    takes every catalogue voice (Speechify's docs), so the warning is noise there."""
+    if model == "simba-3.5":
+        return
+    _speechify_voice_warning(voice_id, model)
+
+
+speechify_tts._warn_voice_model_compat = _speechify_voice_check
+
+
+# Models that speak fewer languages than Simba 3.5 (docs.speechify.ai, models): 3.2 is English only.
+SPEECHIFY_MODEL_LANGUAGES = {"simba-3.2": frozenset({"en"}),
+                             "simba-3.0": frozenset({"en", "de", "es", "fr", "it", "pt"})}
+
+
+def speechify_speaks(language: str) -> bool:
+    """Speechify takes a call switched to `language` ("es", "pt-BR"…): the configured model (SPEECHIFY_MODEL)
+    speaks it and it isn't turned off."""
+    code = (language or "").split("-")[0].strip().lower()
+    off = {c.strip().lower() for c in settings.SPEECHIFY_LANGUAGES_OFF.split(",") if c.strip()}
+    spoken = SPEECHIFY_MODEL_LANGUAGES.get(settings.SPEECHIFY_MODEL, SPEECHIFY_LANGUAGES)
+    return code in spoken and code not in off
+
+
+def _speechify(p: VoiceProfile, language: str) -> Any:
+    return speechify.TTS(model=settings.SPEECHIFY_MODEL,  # type: ignore[arg-type]
+                         voice_id=_own_voice(p, "speechify") or speechify_tts.DEFAULT_VOICE_ID,
+                         language=language, api_key=settings.SPEECHIFY_API_KEY,
+                         text_normalization=settings.SPEECHIFY_TEXT_NORMALIZATION)
 
 
 def _tts_for(provider: str, p: VoiceProfile, language: Optional[str] = None) -> Optional[Any]:
@@ -174,6 +228,8 @@ def _tts_for(provider: str, p: VoiceProfile, language: Optional[str] = None) -> 
         return None
     if not is_english(language):
         return _multilingual_tts(provider, p, language or "")
+    if provider == "speechify":    # language: the practice's own (en-GB / en-AU / en-IE), for numbers and dates
+        return _speechify(p, p.tts_language)
     if provider == "elevenlabs":
         return elevenlabs.TTS(
             voice_id=_own_voice(p, "elevenlabs") or elevenlabs.DEFAULT_VOICE_ID,
@@ -210,7 +266,9 @@ def _tts_for(provider: str, p: VoiceProfile, language: Optional[str] = None) -> 
 
 def _multilingual_tts(provider: str, p: VoiceProfile, language: str) -> Optional[Any]:
     """The same voice speaking `language`, for a call switched to it. Deepgram's voices and Kokoro are English
-    only, so they have none."""
+    only, so they have none; Speechify has none for a language Simba 3.5 doesn't speak."""
+    if provider == "speechify":           # every voice speaks all of Simba 3.5's languages
+        return _speechify(p, language) if speechify_speaks(language) else None
     if provider == "cartesia":
         kwargs: dict[str, Any] = {"api_key": settings.CARTESIA_API_KEY, "model": settings.CARTESIA_MODEL,
                                   "language": language}
@@ -307,8 +365,8 @@ def build_tts(p: VoiceProfile, language: Optional[str] = None) -> Any:
         if engine is not None:
             named.append((name, engine))
     if not named:
-        raise RuntimeError("No voice configured: set DEEPGRAM_API_KEY, KOKORO_BASE_URL, CARTESIA_API_KEY, "
-                           "ELEVENLABS_API_KEY or OPENAI_API_KEY")
+        raise RuntimeError("No voice configured: set SPEECHIFY_API_KEY, DEEPGRAM_API_KEY, KOKORO_BASE_URL, "
+                           "CARTESIA_API_KEY, ELEVENLABS_API_KEY or OPENAI_API_KEY")
     for name, engine in named:
         voice_health.watch(engine, name)
     logger.info("Voice order%s: %s", "" if is_english(language) else f" ({language})",

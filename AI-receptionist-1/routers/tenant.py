@@ -28,7 +28,7 @@ POST  /t/test-call                       signed browser-call link to talk to you
 GET   /t/audit                           settings changes, exports, deletions
 GET   /t/integrations · Google Calendar connect/sync/disconnect
 GET   /t/integrations/webhooks · POST · DELETE …/{id} · POST …/{id}/test   outgoing webhooks
-GET   /t/voices                          voice catalogue (Cartesia, ElevenLabs with previews; Aura)
+GET   /t/voices                          voice catalogue (Speechify, Cartesia, ElevenLabs with previews; Aura)
 """
 
 from __future__ import annotations
@@ -1702,6 +1702,15 @@ async def voices(provider: str = Query("elevenlabs", max_length=20), tp: TenantP
         return {"provider": provider, "available": bool(settings.DEEPGRAM_API_KEY), "voices": aura_catalogue(),
                 "default_voice_id": default_voice("deepgram", tp.tenant.country),
                 "note": None if settings.DEEPGRAM_API_KEY else "Deepgram isn't set up on this server yet."}
+    if provider == "speechify":
+        from core.integrations import speechify
+        from core.voices import default_voice
+
+        if not speechify.configured():
+            return {"provider": provider, "available": False, "voices": [],
+                    "note": "Speechify isn't set up on this server yet. Paste a Speechify voice ID to choose one."}
+        return {"provider": provider, "available": True, "voices": await speechify.list_voices(),
+                "default_voice_id": default_voice("speechify", tp.tenant.country) or None}
     if provider == "cartesia":
         from core.integrations import cartesia
         from core.voices import default_voice
@@ -1713,7 +1722,8 @@ async def voices(provider: str = Query("elevenlabs", max_length=20), tp: TenantP
                 "default_voice_id": default_voice("cartesia", tp.tenant.country) or None}
     if provider != "elevenlabs":
         return {"provider": provider, "available": False, "voices": [],
-                "note": "Voice previews are available for Cartesia and ElevenLabs voices. Enter the voice ID for other providers."}
+                "note": "Voice previews are available for Speechify, Cartesia and ElevenLabs voices. "
+                        "Enter the voice ID for other providers."}
     if not elevenlabs.configured():
         return {"provider": provider, "available": False, "voices": [],
                 "note": "Voice previews aren't available yet, so calls use the standard voice. "

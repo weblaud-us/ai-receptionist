@@ -542,6 +542,7 @@ async def get_platform_settings(admin: Principal = Depends(require_platform_admi
     from core import platform_settings as ps
 
     await ps.refresh(0)
+    await ps.load_options()                 # Speechify's voices for the voice pickers
     return to_jsonable(ps.view())
 
 

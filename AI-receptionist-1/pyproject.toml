@@ -36,7 +36,10 @@ dependencies = [
     "livekit-plugins-elevenlabs==1.8.6",
     "livekit-plugins-silero==1.8.6",
     "livekit-plugins-deepgram==1.8.6",          # streaming STT (Nova-3)
-    "livekit-plugins-cartesia==1.8.6",          # fallback TTS
+    "livekit-plugins-cartesia==1.8.6",          # backup voice, and other languages
+    "livekit-plugins-speechify==1.8.6",         # main voice (Simba 3.5)
+    # The 1.8.6 plugin reads SpeechifyEnvironment.DEFAULT.value, which speechify-api 5 removed (crash on start).
+    "speechify-api==4.0.0",
     "livekit-plugins-noise-cancellation==0.3.3",  # BVCTelephony for SIP audio (LiveKit Cloud)
     # Ops
     "sentry-sdk==2.75.0",

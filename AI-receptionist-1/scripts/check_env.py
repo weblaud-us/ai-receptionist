@@ -85,6 +85,24 @@ async def check_elevenlabs(c: httpx.AsyncClient) -> Result:
     return _http_result(r.status_code, "ElevenLabs")
 
 
+async def check_speechify(c: httpx.AsyncClient) -> Result:
+    """Speak "Hi" with the configured model and default voice: proves the key, the model and the voice id."""
+    if not settings.SPEECHIFY_API_KEY:
+        return "WARN", "empty: the main voice is skipped, so calls use the next voice in VOICE_TTS_FALLBACKS"
+    if (m := _missing("SPEECHIFY_API_KEY")):
+        return m
+    r = await c.post("https://api.speechify.ai/v1/audio/speech",
+                     headers={"Authorization": f"Bearer {settings.SPEECHIFY_API_KEY}"},
+                     json={"input": "Hi", "voice_id": settings.SPEECHIFY_VOICE_ID, "model": settings.SPEECHIFY_MODEL,
+                           "audio_format": "mp3"})
+    if r.status_code == 200:
+        return "OK", f"key accepted; {settings.SPEECHIFY_MODEL} spoke with voice '{settings.SPEECHIFY_VOICE_ID}'"
+    if r.status_code in (400, 404, 422):
+        return "FAIL", (f"key works but SPEECHIFY_MODEL '{settings.SPEECHIFY_MODEL}' or SPEECHIFY_VOICE_ID "
+                        f"'{settings.SPEECHIFY_VOICE_ID}' was refused (HTTP {r.status_code}): {r.text[:160]}")
+    return _http_result(r.status_code, "Speechify")
+
+
 async def check_cartesia(c: httpx.AsyncClient) -> Result:
     if not settings.CARTESIA_API_KEY:
         return "WARN", "empty: set it to use the free Cartesia voice (see docs/TELEPHONY_TESTING.md, 0.5)"
@@ -100,7 +118,8 @@ def check_voice_choice() -> Result:
     wanted = settings.tts_order(settings.VOICE_TTS_PROVIDER)
     usable = [n for n in wanted if settings.tts_available(n)]
     if not usable:
-        return "FAIL", "no voice configured: set DEEPGRAM_API_KEY, KOKORO_BASE_URL, CARTESIA_API_KEY, ELEVENLABS_API_KEY or OPENAI_API_KEY"
+        return "FAIL", ("no voice configured: set SPEECHIFY_API_KEY, DEEPGRAM_API_KEY, KOKORO_BASE_URL, CARTESIA_API_KEY, "
+                        "ELEVENLABS_API_KEY or OPENAI_API_KEY")
     order = " → ".join(usable)
     if usable[0] != settings.VOICE_TTS_PROVIDER:
         return "WARN", (f"VOICE_TTS_PROVIDER={settings.VOICE_TTS_PROVIDER} is not usable (no key / URL), "
@@ -375,6 +394,7 @@ async def main() -> None:
             ("Admin", check_admin_settings()),
             ("OpenAI", check_openai(c)),
             ("Deepgram", check_deepgram(c)),
+            ("Speechify", check_speechify(c)),
             ("ElevenLabs", check_elevenlabs(c)),
             ("Cartesia", check_cartesia(c)),
             ("Kokoro", check_kokoro(c)),

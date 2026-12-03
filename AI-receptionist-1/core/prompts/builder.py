@@ -274,12 +274,12 @@ def render_business_facts(t: TenantConfig, snap: BusinessSnapshot) -> str:
 
 
 # Voices that can speak the caller's language. Deepgram Aura (the AU/UK default) is English only.
-MULTILINGUAL_VOICES = frozenset({"elevenlabs", "cartesia", "openai"})
+MULTILINGUAL_VOICES = frozenset({"speechify", "elevenlabs", "cartesia", "openai"})
 
 
 def _can_switch_language() -> bool:
     """Language switching is on and a voice that speaks other languages is configured."""
-    return settings.VOICE_LANGUAGE_SWITCH and any(settings.tts_available(v) for v in ("cartesia", "elevenlabs", "openai"))
+    return settings.VOICE_LANGUAGE_SWITCH and any(settings.tts_available(v) for v in MULTILINGUAL_VOICES)
 
 
 def voice_language_text(t: TenantConfig, *, can_switch: bool = True) -> str:

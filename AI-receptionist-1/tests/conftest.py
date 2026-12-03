@@ -42,6 +42,7 @@ _TEST_ENV = {
     "ENABLE_CALL_RECORDING": "false",
     "DEEPGRAM_API_KEY": "",
     "CARTESIA_API_KEY": "",
+    "SPEECHIFY_API_KEY": "",                  # a real key in .env must never reach a test
     "KOKORO_BASE_URL": "",
     "VOICE_TTS_FALLBACKS": "elevenlabs,cartesia,deepgram,kokoro,openai",
     "VOICE_STT_MODEL": "flux-general-en",      # the default; a local .env may still say nova-3

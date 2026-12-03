@@ -645,6 +645,7 @@ async def system(tp: TenantPrincipal = Depends(_admin)):
         "integrations": {
             "openai": has(settings.OPENAI_API_KEY),
             "elevenlabs": has(settings.ELEVENLABS_API_KEY),
+            "speechify": has(settings.SPEECHIFY_API_KEY),
             "twilio_voice": has(settings.TWILIO_ACCOUNT_SID) and has(settings.TWILIO_AUTH_TOKEN)
                             and has(settings.TWILIO_PHONE_NUMBER),
             "meta_whatsapp": has(settings.META_WA_ACCESS_TOKEN) and has(settings.META_WA_PHONE_NUMBER_ID),

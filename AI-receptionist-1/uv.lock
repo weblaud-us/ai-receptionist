@@ -28,6 +28,7 @@ dependencies = [
     { name = "livekit-plugins-noise-cancellation" },
     { name = "livekit-plugins-openai" },
     { name = "livekit-plugins-silero" },
+    { name = "livekit-plugins-speechify" },
     { name = "livekit-protocol" },
     { name = "markdown-it-py" },
     { name = "motor" },
@@ -43,6 +44,7 @@ dependencies = [
     { name = "python-multipart" },
     { name = "redis" },
     { name = "sentry-sdk" },
+    { name = "speechify-api" },
     { name = "starlette" },
     { name = "twilio" },
     { name = "tzdata" },
@@ -78,6 +80,7 @@ requires-dist = [
     { name = "livekit-plugins-noise-cancellation", specifier = "==0.3.3" },
     { name = "livekit-plugins-openai", specifier = "==1.8.6" },
     { name = "livekit-plugins-silero", specifier = "==1.8.6" },
+    { name = "livekit-plugins-speechify", specifier = "==1.8.6" },
     { name = "livekit-protocol", specifier = "==1.1.27" },
     { name = "markdown-it-py", specifier = "==4.3.0" },
     { name = "motor", specifier = "==3.7.1" },
@@ -93,6 +96,7 @@ requires-dist = [
     { name = "python-multipart", specifier = "==0.0.33" },
     { name = "redis", specifier = "==5.3.1" },
     { name = "sentry-sdk", specifier = "==2.75.0" },
+    { name = "speechify-api", specifier = "==4.0.0" },
     { name = "starlette", specifier = "==1.6.0" },
     { name = "twilio", specifier = "==9.3.7" },
     { name = "tzdata", specifier = "==2026.6" },
@@ -1228,6 +1232,19 @@ wheels = [
 ]
 
 [[package]]
+name = "livekit-plugins-speechify"
+version = "1.8.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "livekit-agents", extra = ["codecs"] },
+    { name = "speechify-api" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5a/6e/bc87cc0285dfe61efef48e4226253f3a08794ef320925138cd834f86b831/livekit_plugins_speechify-1.8.6.tar.gz", hash = "sha256:7952a1802d69226ec9b30a268bd0175146caddf1ef459b55417d395bdf5e2b34", size = 9033, upload-time = "2026-10-09T22:14:43.89Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e3/05/db03b78daf221be94442ddf0430edf6bee200037432a4399e5ded1dfbd73/livekit_plugins_speechify-1.8.6-py3-none-any.whl", hash = "sha256:3822f9a0c8700db30c15e0fe4b9969e2583269dbcb17058196412361b77c039f", size = 10500, upload-time = "2026-10-09T22:14:42.465Z" },
+]
+
+[[package]]
 name = "livekit-protocol"
 version = "1.1.27"
 source = { registry = "https://pypi.org/simple" }
@@ -2083,6 +2100,21 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/c5/6f/6292145099f72a153a710245f46ae43e5fb6c77bec1b6086cb76c12dc280/sounddevice-0.5.6-py3-none-win32.whl", hash = "sha256:b36b807eb02abd257198bf84b2af05e4fea199a9d2f0019014169c7136d45e9c", size = 1009627, upload-time = "2026-08-17T07:55:00.401Z" },
     { url = "https://files.pythonhosted.org/packages/8d/3e/cbc593c31a5f0d817b3fe97e64aa8461bd0f55cb07b67ce1b776296ae336/sounddevice-0.5.6-py3-none-win_amd64.whl", hash = "sha256:7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4", size = 1009630, upload-time = "2026-08-17T07:55:02.088Z" },
     { url = "https://files.pythonhosted.org/packages/60/a4/b0c21c9f215a6fd9606b8f8748c21212dc098e5d5a2d93068c50edcf19b4/sounddevice-0.5.6-py3-none-win_arm64.whl", hash = "sha256:c8ae19173e5f27f8c12d4b5eee2dbfe542cee125d591e663e0fb4dfb75246d45", size = 1009630, upload-time = "2026-08-17T07:55:03.689Z" },
+]
+
+[[package]]
+name = "speechify-api"
+version = "4.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "pydantic-core" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/90/3c/4cef771d24e89577b5819b12b351434deb3b5bfd647c21c57c5ece6b2935/speechify_api-4.0.0.tar.gz", hash = "sha256:461ca9f3b6ec3f95a604f299c59152c46bda594a441570a80a4f04d88657f11e", size = 66631, upload-time = "2026-08-18T18:39:42.634Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/70/b783459bd5729da204dfd077301a7a85399a5ccd0e3bb53c655ef421e600/speechify_api-4.0.0-py3-none-any.whl", hash = "sha256:0d811377a4a2a20eeca3c3f443b7853a379df1a8d9fa859f264f8d70b8fd36f0", size = 103832, upload-time = "2026-08-18T18:39:41.424Z" },
 ]
 
 [[package]]

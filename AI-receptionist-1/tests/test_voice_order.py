@@ -26,16 +26,24 @@ def test_duplicates_and_case_are_handled():
     assert s.tts_order("kokoro") == ["kokoro", "openai"]
 
 
-def test_default_order_is_deepgram_then_cartesia():
-    # Deepgram Aura (same key as the STT) is the platform's voice; Cartesia backs it up (2026-12-01).
+def test_default_order_is_speechify_then_deepgram_then_cartesia():
+    # Speechify Simba 3.5 is the platform's voice (2026-12-03); Deepgram Aura (same key as the STT), then
+    # Cartesia back it up.
     fields = Settings.model_fields         # code defaults (tests/conftest.py overrides the env order)
-    assert fields["VOICE_TTS_PROVIDER"].default == "deepgram"
-    assert fields["VOICE_TTS_FALLBACKS"].default == "cartesia"
-    s = _s(VOICE_TTS_PROVIDER="deepgram", VOICE_TTS_FALLBACKS=fields["VOICE_TTS_FALLBACKS"].default)
-    assert s.tts_order("deepgram") == ["deepgram", "cartesia"]
-    assert s.tts_order("cartesia") == ["cartesia", "deepgram"]     # a business that picked Cartesia keeps it first
+    assert fields["VOICE_TTS_PROVIDER"].default == "speechify"
+    assert fields["VOICE_TTS_FALLBACKS"].default == "deepgram,cartesia"
+    assert fields["SPEECHIFY_MODEL"].default == "simba-3.5"
+    s = _s(VOICE_TTS_PROVIDER="speechify", VOICE_TTS_FALLBACKS=fields["VOICE_TTS_FALLBACKS"].default)
+    assert s.tts_order("speechify") == ["speechify", "deepgram", "cartesia"]
+    # a practice still stored on Deepgram keeps it first until scripts/upgrade_voices.py moves it
+    assert s.tts_order("deepgram") == ["deepgram", "speechify", "cartesia"]
     # a business that picked ElevenLabs still gets the platform chain behind it
-    assert s.tts_order("elevenlabs") == ["elevenlabs", "deepgram", "cartesia"]
+    assert s.tts_order("elevenlabs") == ["elevenlabs", "speechify", "deepgram", "cartesia"]
+
+
+def test_speechify_needs_its_key():
+    assert _s(SPEECHIFY_API_KEY="sk").tts_available("speechify")
+    assert not _s(SPEECHIFY_API_KEY="").tts_available("speechify")
 
 
 def test_bad_elevenlabs_encoding_fails_at_startup():

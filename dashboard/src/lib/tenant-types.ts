@@ -18,7 +18,7 @@ export type Vertical =
 
 export interface AgentConfig {
   name: string
-  voice_provider: 'elevenlabs' | 'cartesia' | 'openai' | 'deepgram'
+  voice_provider: 'speechify' | 'elevenlabs' | 'cartesia' | 'openai' | 'deepgram'
   voice_id: string
   language: string
   stt_language: string

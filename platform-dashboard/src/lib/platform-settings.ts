@@ -11,6 +11,8 @@ export interface SettingItem {
   help: string
   type: 'bool' | 'int' | 'float' | 'choice' | 'text' | 'list'
   choices?: string[]
+  /** What each choice shows instead of its raw value (e.g. a Speechify voice id → "Harper (female, American)"). */
+  choice_labels?: Record<string, string>
   min?: number
   max?: number
   value: SettingValue

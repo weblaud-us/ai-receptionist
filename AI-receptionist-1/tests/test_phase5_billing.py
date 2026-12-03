@@ -104,12 +104,12 @@ async def _usage(db, tid, seconds, at=None, billable=True):
 
 def test_cost_model_and_margins_match_the_roadmap():
     cpm = costs.per_minute()
-    assert 0.040 <= cpm["mid"] <= 0.050
+    assert 0.030 <= cpm["mid"] <= 0.050          # Speechify Simba 3.5 (2026-12-03) is cheaper than Cartesia was
     assert costs.per_minute(outbound=True)["mid"] > cpm["mid"]
     assert not any(i.key == "recording" for i in costs.COST_ITEMS)      # calls are never recorded
     rows = costs.model()["plans"]
     margins = {p["key"]: p["margin_pct"] for p in rows if not plans.PLANS[p["key"]].verticals}
-    assert all(82 <= m <= 88 for m in margins.values()), margins
+    assert all(82 <= m <= 92 for m in margins.values()), margins
     # Vertical plans (dental retainers) are priced as premium plans, costed on their market (AU).
     dental = {p["key"]: p for p in rows if plans.PLANS[p["key"]].verticals}
     assert set(dental) == {"dental_essentials", "dental_pro"}

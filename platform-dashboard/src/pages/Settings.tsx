@@ -37,8 +37,9 @@ function Control({ item, value, onChange }: { item: SettingItem; value: SettingV
   }
   if (item.type === 'choice') {
     return (
-      <SimpleSelect value={String(value)} onChange={onChange} className="w-full sm:w-56"
-        options={(item.choices ?? []).map((c) => ({ value: c, label: c }))} />
+      <SimpleSelect value={String(value)} onChange={onChange}
+        className={cn('w-full', item.choice_labels ? 'sm:w-80' : 'sm:w-56')}
+        options={(item.choices ?? []).map((c) => ({ value: c, label: item.choice_labels?.[c] ?? c }))} />
     )
   }
   if (item.type === 'int' || item.type === 'float') {

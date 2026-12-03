@@ -131,10 +131,16 @@ def test_dental_implant_and_cosmetic_prices_are_always_from_prices():
 
 
 def test_the_code_default_voice_matches_the_au_uk_setup():
-    # Deepgram Aura is the platform's voice, in an Australian / British accent; Cartesia Sonic-3 is the fallback.
+    # Speechify Simba 3.5 is the platform's voice (2026-12-03); Deepgram Aura in an Australian / British accent,
+    # then Cartesia Sonic-3, back it up.
     fields = type(settings).model_fields
-    assert fields["VOICE_TTS_PROVIDER"].default == "deepgram"
-    assert fields["VOICE_TTS_FALLBACKS"].default == "cartesia"
+    assert fields["VOICE_TTS_PROVIDER"].default == "speechify"
+    assert fields["VOICE_TTS_FALLBACKS"].default == "deepgram,cartesia"
+    assert fields["SPEECHIFY_MODEL"].default == "simba-3.5"
+    assert fields["SPEECHIFY_VOICE_ID"].default == "harper_32"           # Harper for every practice
+    assert fields["SPEECHIFY_VOICE_ID_GB"].default == "" and fields["SPEECHIFY_VOICE_ID_AU"].default == ""
+    assert fields["SPEECHIFY_TEXT_NORMALIZATION"].default is False
+    assert fields["SPEECHIFY_LANGUAGES_OFF"].default == "bn"             # Bengali: Cartesia, not Speechify
     assert fields["CARTESIA_MODEL"].default == "sonic-3"
     assert fields["DEEPGRAM_TTS_MODEL_AU"].default == "aura-2-theia-en"
     assert fields["DEEPGRAM_TTS_MODEL_GB"].default == "aura-2-pandora-en"

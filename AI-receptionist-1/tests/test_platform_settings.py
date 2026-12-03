@@ -61,6 +61,7 @@ async def test_an_admin_value_wins_and_reset_goes_back_to_env(db):
     ({"VOICE_FLUX_EOT_THRESHOLD": 2}, "less than or equal to 0.9"),
     ({"VOICE_TTS_PROVIDER": "nobody"}, "VOICE_TTS_PROVIDER"),
     ({"VOICE_TTS_FALLBACKS": "deepgram,nobody"}, "unknown voice"),
+    ({"SPEECHIFY_MODEL": "simba-9"}, "SPEECHIFY_MODEL"),
     ({"MONGODB_URI": "mongodb://elsewhere"}, "Not editable"),
 ])
 async def test_values_the_app_would_refuse_are_not_saved(db, changes, message):
@@ -196,3 +197,50 @@ def test_numbers_cant_be_switched_on_in_production_without_twilio(monkeypatch):
     monkeypatch.setenv("TWILIO_SIP_TRUNK_SID", "")
     with pytest.raises(ps.SettingsError, match="NUMBER_PROVISIONING_ENABLED needs"):
         ps.validate({"NUMBER_PROVISIONING_ENABLED": True})
+
+
+async def test_the_speechify_model_is_a_choice_with_readable_labels(db):
+    item = _item(ps.view(), "SPEECHIFY_MODEL")
+    assert item["type"] == "choice" and item["choices"] == ["simba-3.5", "simba-3.2", "simba-3.0"]
+    assert item["choice_labels"]["simba-3.5"].startswith("Simba 3.5 (recommended)")
+    view = await _save(db, {"SPEECHIFY_MODEL": "simba-3.2"})
+    assert settings.SPEECHIFY_MODEL == "simba-3.2" and _item(view, "SPEECHIFY_MODEL")["source"] == "admin"
+
+
+async def test_speechify_voices_are_picked_from_the_catalogue(db, monkeypatch):
+    from core.integrations import speechify
+
+    async def voices():
+        return [{"voice_id": "harper_32", "name": "Harper", "gender": "female", "accent": "American",
+                 "staff_pick_rank": 1},
+                {"voice_id": "beatrice_32", "name": "Beatrice", "gender": "female", "accent": "British",
+                 "staff_pick_rank": 1},
+                {"voice_id": "zed", "name": "Zed", "gender": None, "accent": None, "staff_pick_rank": None}]
+
+    monkeypatch.setattr(speechify, "list_voices", voices)
+    monkeypatch.setattr(settings, "SPEECHIFY_VOICE_ID", "old_voice")      # e.g. pasted into .env, since retired
+    # Without the list (no key, Speechify down) the voices stay plain text fields.
+    assert _item(ps.view(), "SPEECHIFY_VOICE_ID")["type"] == "text"
+    await ps.load_options()
+    main = _item(ps.view(), "SPEECHIFY_VOICE_ID")
+    assert main["type"] == "choice" and main["choices"][:3] == ["harper_32", "beatrice_32", "zed"]
+    assert main["choice_labels"]["harper_32"] == "Harper (female, American) · Speechify pick"
+    assert main["choice_labels"]["zed"] == "Zed"
+    assert main["choice_labels"]["old_voice"] == "old_voice (not in the list)"    # the current value stays offered
+    assert "" not in main["choices"]
+    gb = _item(ps.view(), "SPEECHIFY_VOICE_ID_GB")
+    assert gb["choices"][0] == "" and gb["choice_labels"][""] == "Same as the default voice"
+    await _save(db, {"SPEECHIFY_VOICE_ID_GB": "beatrice_32"})
+    assert settings.SPEECHIFY_VOICE_ID_GB == "beatrice_32"
+
+
+async def test_a_failing_voice_list_keeps_the_page_working(monkeypatch, caplog):
+    from core.integrations import speechify
+
+    async def down():
+        raise RuntimeError("speechify down")
+
+    monkeypatch.setattr(speechify, "list_voices", down)
+    await ps.load_options()
+    assert _item(ps.view(), "SPEECHIFY_VOICE_ID")["type"] == "text"
+    assert "speechify_voices failed" in caplog.text

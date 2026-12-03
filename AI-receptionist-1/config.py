@@ -15,7 +15,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_SECRETS = {"", "change-in-production"}
-TTS_PROVIDERS = ("elevenlabs", "cartesia", "deepgram", "kokoro", "openai")
+TTS_PROVIDERS = ("speechify", "elevenlabs", "cartesia", "deepgram", "kokoro", "openai")
 
 
 # Regional stacks (deploy/README.md → "Regional stacks").
@@ -231,11 +231,30 @@ class Settings(BaseSettings):
     VOICE_LANGUAGE_DETECT_TURNS: int = Field(default=3, ge=1, le=6)
     VOICE_LANGUAGE_DETECT_MODEL: str = Field(default="whisper-1")   # must return the language (verbose_json)
     # Voice (TTS). VOICE_TTS_PROVIDER is tried first, then VOICE_TTS_FALLBACKS in order; a provider
-    # without a key / URL is skipped. Names: elevenlabs | cartesia | deepgram | kokoro | openai.
-    # Deepgram Aura (same key as the STT) is the platform's voice; Cartesia Sonic-3 is the fallback, and the
-    # voice for calls switched to another language (Aura speaks English only). 2026-12-01 owner call.
-    VOICE_TTS_PROVIDER:         Literal["elevenlabs", "cartesia", "deepgram", "kokoro", "openai"] = Field(default="deepgram")
-    VOICE_TTS_FALLBACKS:        str = Field(default="cartesia")
+    # without a key / URL is skipped. Names: speechify | elevenlabs | cartesia | deepgram | kokoro | openai.
+    # Speechify Simba 3.5 is the platform's voice (2026-12-03 owner call); Deepgram Aura (same key as the STT)
+    # backs it up, then Cartesia Sonic-3, which also speaks the switched languages Simba 3.5 doesn't.
+    VOICE_TTS_PROVIDER:         Literal["speechify", "elevenlabs", "cartesia", "deepgram", "kokoro", "openai"] = Field(
+        default="speechify")
+    VOICE_TTS_FALLBACKS:        str = Field(default="deepgram,cartesia")
+    # Speechify (livekit-plugins-speechify). simba-3.5 streams and speaks 48 languages; every catalogue voice
+    # works on it. _AU / _GB: per-country voice (Irish practices use _GB), empty = SPEECHIFY_VOICE_ID.
+    # Pick them by ear: GET https://api.speechify.ai/v1/voices?type=shared&locale=en-AU (or en-GB, en-IE).
+    SPEECHIFY_API_KEY:          str = Field(default="")
+    # simba-3.5: 48 languages (recommended); simba-3.2: English only, the quickest first word; simba-3.0: English
+    # plus de / es / fr / it / pt. A call switched to a language the model can't speak goes to the next voice.
+    SPEECHIFY_MODEL:            Literal["simba-3.5", "simba-3.2", "simba-3.0"] = Field(default="simba-3.5")
+    # Harper for every practice (2026-12-03 owner call; Julie tried and dropped). Accent-matched options if
+    # wanted later: AU linda / kim (the only two Australian voices), GB / IE beatrice_32 (British staff pick #1).
+    SPEECHIFY_VOICE_ID:         str = Field(default="harper_32")    # American female, soft (Speechify staff pick)
+    SPEECHIFY_VOICE_ID_AU:      str = Field(default="")
+    SPEECHIFY_VOICE_ID_GB:      str = Field(default="")
+    # Speechify's own text normalisation. Off: agent/speech.py already says times, prices and numbers the AU / UK
+    # way, and turning it on took first audio from ~430 ms to ~1.3 s, unsteadily (measured 2026-12-03).
+    SPEECHIFY_TEXT_NORMALIZATION: bool = Field(default=False)
+    # Languages Speechify must not speak although Simba 3.5 lists them (ISO 639-1, comma-separated): a call switched
+    # to one goes to the next voice (Cartesia). Bengali sounded poor on Simba 3.5 (2026-12-03 owner call).
+    SPEECHIFY_LANGUAGES_OFF:    str = Field(default="bn")
     # Deepgram voice (the model name is the voice): Flux TTS "flux-<voice>-en" (/v2/speak) or Aura
     # "aura-2-<voice>-en" (/v1/speak). Uses DEEPGRAM_API_KEY. _AU / _GB: per-country, empty = this one.
     DEEPGRAM_TTS_MODEL:         str = Field(default="flux-hannah-en")
@@ -684,6 +703,7 @@ class Settings(BaseSettings):
     def tts_available(self, name: str) -> bool:
         """True when the provider has what it needs (a key, or Kokoro's URL)."""
         return bool({
+            "speechify": self.SPEECHIFY_API_KEY,
             "elevenlabs": self.ELEVENLABS_API_KEY,
             "cartesia": self.CARTESIA_API_KEY,
             "deepgram": self.DEEPGRAM_API_KEY,

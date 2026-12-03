@@ -46,10 +46,10 @@ COST_ITEMS: List[CostItem] = [
     CostItem("livekit_agent", "LiveKit Cloud — agent session minutes", 0.010, 0.010, "LiveKit pricing, beyond included"),
     CostItem("stt", "Speech-to-text — Deepgram Nova-3 streaming", 0.0077, 0.0077, "Deepgram list price"),
     CostItem("llm", "LLM — mini-class model, ~4 turns/min, cached prompt", 0.002, 0.005, "Prompt size and caching"),
-    # ~775 characters per minute of speech at $0.037–0.039 per 1k (Scale / Startup plans), the agent speaking
-    # 40–50 % of the call. Deepgram Aura (the fallback) costs about the same per minute. ⚠ VERIFY.
-    CostItem("tts", "Text-to-speech — Cartesia Sonic (Deepgram Aura fallback)", 0.0116, 0.0155,
-             "Cartesia list price, ~775 chars per spoken minute, agent speaks 40–50 % of the call"),
+    # ~775 characters per minute of speech at $10–15 per 1M (Speechify Simba 3.5 tiers), the agent speaking
+    # 40–50 % of the call. ⚠ VERIFY against Speechify's pricing page and the account's plan.
+    CostItem("tts", "Text-to-speech — Speechify Simba 3.5 (Deepgram Aura, Cartesia fallback)", 0.0031, 0.0058,
+             "Speechify list price ($10–15 / 1M chars), ~775 chars per spoken minute, agent speaks 40–50 % of the call"),
 ]
 # Only a call over the phone network pays the carrier and LiveKit's SIP minutes; a browser or WhatsApp call doesn't.
 CARRIER_KEYS = ("carrier_inbound", "livekit_sip")

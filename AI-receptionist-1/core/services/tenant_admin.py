@@ -123,15 +123,15 @@ async def create_tenant(*, name: str, vertical: str = "generic", timezone: str =
     if vertical == "dental":
         # Enquiry leads are not clinical records (those live in the practice's own system): keep a year.
         doc["privacy"] = {"encrypt_clinical_text": True, "lead_retention_days": 365}
-        # The platform's main voice (VOICE_TTS_PROVIDER, Deepgram Aura by default) in the practice's own
-        # accent. With no voice of its own it follows the platform's AU / UK default (DEEPGRAM_TTS_MODEL_AU /
-        # _GB, or CARTESIA_VOICE_ID_AU / _GB), so a better default later reaches every practice that never
-        # picked one. Main voice not set up on this host: Deepgram.
-        from core.voices import AURA_DEFAULT_FOR_COUNTRY
+        # The platform's main voice (VOICE_TTS_PROVIDER, Speechify Simba 3.5 by default) in the practice's own
+        # accent. With no voice of its own it follows the platform's AU / UK default (SPEECHIFY_VOICE_ID_AU /
+        # _GB, DEEPGRAM_TTS_MODEL_AU / _GB or CARTESIA_VOICE_ID_AU / _GB), so a better default later reaches
+        # every practice that never picked one. Main voice not set up on this host: Deepgram.
+        from core.voices import AURA_DEFAULT_FOR_COUNTRY, PLATFORM_VOICES
 
         if AURA_DEFAULT_FOR_COUNTRY.get((country or "").upper()):
             main = settings.VOICE_TTS_PROVIDER
-            provider = main if main in ("cartesia", "deepgram") and settings.tts_available(main) else "deepgram"
+            provider = main if main in PLATFORM_VOICES and settings.tts_available(main) else "deepgram"
             doc["agent"] = {"voice_provider": provider, "voice_id": ""}
     doc.update(extra or {})
     _apply_locale_defaults(doc)

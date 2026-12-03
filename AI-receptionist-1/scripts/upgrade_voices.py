@@ -1,14 +1,14 @@
 """
-Move AU / UK practices that never picked a voice onto the platform's main voice (VOICE_TTS_PROVIDER:
-Deepgram Aura since 2026-12-01, Cartesia before), in the same accent. A practice that picked a voice
+Move AU / UK / IE practices that never picked a voice onto the platform's main voice (VOICE_TTS_PROVIDER:
+Speechify Simba 3.5 since 2026-12-03, Deepgram Aura from 2026-12-01, Cartesia before), in the same accent. A practice that picked a voice
 itself is left alone.
 
     uv run python -m scripts.upgrade_voices            # dry run: lists what would change
     uv run python -m scripts.upgrade_voices --apply    # make the change
 
 "Never picked" = no voice id, or its country's stock Aura voice. The moved practices get voice_id "", so
-they follow the platform's AU / UK default from then on (DEEPGRAM_TTS_MODEL_AU / _GB or
-CARTESIA_VOICE_ID_AU / _GB). The other voice stays in the fallback chain. Needs the main voice's key
+they follow the platform's AU / UK default from then on (SPEECHIFY_VOICE_ID_AU / _GB, DEEPGRAM_TTS_MODEL_AU /
+_GB or CARTESIA_VOICE_ID_AU / _GB). The other voices stay in the fallback chain. Needs the main voice's key
 (or --force).
 """
 
@@ -19,9 +19,10 @@ import asyncio
 from typing import Any, Dict, List
 
 from config import settings
-from core.voices import AURA_DEFAULT_FOR_COUNTRY
+from core.voices import AURA_DEFAULT_FOR_COUNTRY, PLATFORM_VOICES
 
-PLATFORM_VOICES = ("cartesia", "deepgram")     # the platform's main voice is one of these
+COUNTRY_VOICE_SETTING = {"speechify": "SPEECHIFY_VOICE_ID", "cartesia": "CARTESIA_VOICE_ID",
+                         "deepgram": "DEEPGRAM_TTS_MODEL"}
 
 
 def needs_upgrade(doc: Dict[str, Any], provider: str = "deepgram") -> bool:
@@ -64,11 +65,12 @@ async def main() -> None:
     args = parser.parse_args()
     provider = settings.VOICE_TTS_PROVIDER
     if provider not in PLATFORM_VOICES:
-        raise SystemExit(f"VOICE_TTS_PROVIDER is {provider!r}: this script only moves practices to cartesia or deepgram.")
+        raise SystemExit(f"VOICE_TTS_PROVIDER is {provider!r}: this script only moves practices to "
+                         f"{', '.join(PLATFORM_VOICES)}.")
     if not settings.tts_available(provider) and not args.force:
         raise SystemExit(f"{provider} has no key on this host: practices would just fall back. Set it, or --force.")
     for cc in ("AU", "GB"):
-        voice = getattr(settings, f"{'CARTESIA_VOICE_ID' if provider == 'cartesia' else 'DEEPGRAM_TTS_MODEL'}_{cc}")
+        voice = getattr(settings, f"{COUNTRY_VOICE_SETTING[provider]}_{cc}")
         if not voice:
             print(f"Note: no {cc} voice set for {provider}, so {cc} practices get its platform default voice.")
 

@@ -25,7 +25,7 @@ function describe(v: Voice): string {
 }
 
 /**
- * Voice picker with audio previews (Roadmap Task 2.10). Cartesia, ElevenLabs and Deepgram Aura voices come
+ * Voice picker with audio previews (Roadmap Task 2.10). Speechify, Cartesia, ElevenLabs and Deepgram Aura voices come
  * from the server's catalogue (Aura has no previews); any other provider falls back to a plain ID.
  */
 export function VoicePicker({ provider, value, onChange, country }: Props) {
