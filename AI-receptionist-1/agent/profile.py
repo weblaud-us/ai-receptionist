@@ -17,6 +17,7 @@ from core.prompts.builder import BusinessSnapshot
 from core.prompts.verticals import get_vertical
 from core.repositories import Repos
 from core.services.snapshot import load_snapshot
+from core.services.web_demo import is_demo_tenant
 from core.tenancy import resolve_by_id, resolve_by_phone_number
 from core.tenancy.models import TenantConfig, legacy_hotel_tenant, parse_hours  # noqa: F401  (re-exported)
 from core.timeutils import business_now
@@ -107,12 +108,17 @@ class VoiceProfile:
         return tuple(out[:MAX_KEYTERMS])
 
     @property
+    def says_call_notice(self) -> bool:
+        """False on the landing demo's practices: their page tells visitors calls are transcribed, before the call."""
+        return not is_demo_tenant(self.tenant.id)
+
+    @property
     def greeting_text(self) -> str:
-        return self.tenant.greeting_text()
+        return self.tenant.greeting_text(notice=self.says_call_notice)
 
     def greeting_for(self, now: Optional[datetime] = None) -> str:
         """The greeting for a call starting at `now` (dental: lunch break / closed / overflow)."""
-        return self.tenant.greeting_text(business_now(self.tenant.timezone, now))
+        return self.tenant.greeting_text(business_now(self.tenant.timezone, now), notice=self.says_call_notice)
 
     def transfer_open(self, now: Optional[datetime] = None) -> bool:
         """True when transfer_to_human may ring staff right now (business-local time)."""

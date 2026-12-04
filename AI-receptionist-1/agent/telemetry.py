@@ -111,6 +111,9 @@ class TurnTracker:
             self._tool_before_reply = True   # the model called a tool before saying anything
 
     def on_agent_speaking(self) -> None:
+        mark = getattr(self.state, "mark", None)   # the start timeline (agent/worker.py); absent on test doubles
+        if callable(mark):
+            mark("first_audio")
         if self.state.greeting_latency_s is None:
             self.state.greeting_latency_s = round(time.monotonic() - self.state.started_monotonic, 3)
 

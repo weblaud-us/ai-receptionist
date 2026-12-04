@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 
 from config import settings
 from core.log import configure_logging, job_process_logging, single_handler_for_livekit
@@ -26,7 +27,9 @@ from livekit.agents import AgentServer, JobProcess, cli  # noqa: E402
 from livekit.agents.worker import ServerEnvOption  # noqa: E402
 from livekit.plugins import silero  # noqa: E402
 
+from agent import forkserver  # noqa: E402
 from agent.sales import sales_caller  # noqa: E402
+from core import worker_identity  # noqa: E402
 from core.outbound import dialer  # noqa: E402
 
 logger = logging.getLogger("agent.sales_worker")
@@ -41,7 +44,7 @@ server = AgentServer(
     ws_url=settings.LIVEKIT_URL or None,
     api_key=settings.LIVEKIT_API_KEY or None,
     api_secret=settings.LIVEKIT_API_SECRET or None,
-    num_idle_processes=settings.LIVEKIT_NUM_IDLE_PROCESSES,
+    num_idle_processes=settings.SALES_NUM_IDLE_PROCESSES,
     initialize_process_timeout=settings.LIVEKIT_INITIALIZE_PROCESS_TIMEOUT,
     port=settings.LIVEKIT_WORKER_PORT,
     setup_fnc=prewarm,
@@ -58,9 +61,15 @@ def main() -> None:
                if not getattr(settings, v)]
     if missing:
         raise SystemExit(f"Missing settings for the sales agent: {', '.join(missing)}")
+    worker_identity.check_or_exit(settings.SALES_AGENT_NAME, logger)   # the laptop's name never on the server
     problems = dialer.readiness()
-    logger.info("Sales agent '%s' (env=%s, dialer %s)", settings.SALES_AGENT_NAME, settings.APP_ENV,
+    logger.info("Sales agent '%s' on %s (env=%s, dialer %s)", settings.SALES_AGENT_NAME,
+                worker_identity.worker_host(), settings.APP_ENV,
                 "ready" if not problems else "NOT ready: " + " ".join(problems))
+    os.environ.setdefault("LIVEKIT_AGENTS_PRELOAD_LOCAL_INFERENCE", "0")   # see agent/worker._skip_local_models
+    worker_identity.count_own_cpus()                                       # LiveKit's load on its own CPUs only
+    if forkserver.register("agent.preload_sales"):
+        logger.info("Shared module on: call processes start with agent.preload_sales already imported")
     single_handler_for_livekit(settings.LOG_LEVEL)
     cli.run_app(server)
 

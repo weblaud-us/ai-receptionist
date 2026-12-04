@@ -1,30 +1,41 @@
 /**
- * "Talk to Ava" (LiveDemo.astro, in the hero): Google sign-in → tap → a live call with the demo practice.
+ * "Talk to Ava" (LiveDemo.astro, in the hero): Google sign-in → tap → Ava answers at once, and a live call with
+ * the demo practice carries on from there.
  *
- * - Google Identity Services loads once the page has finished loading and the browser is idle (the
- *   panel is in the first screen, so it must not compete with the headline), or at once when the visitor
- *   reaches for it first. Its credential (a one-hour ID token) is kept in memory only and sent to
- *   POST /public/web-demo/start, which records the lead and returns a LiveKit token for a fresh room.
- * - livekit-client is imported on the first tap, so the page pays nothing for it until then.
+ * - Sign-in like LinkedIn (Google One Tap, 2026-12-04): Google Identity Services loads once the page has finished
+ *   loading and the browser is idle, or at once when the visitor reaches for it first. A returning visitor is
+ *   signed in automatically (auto_select); others get "Continue as …". The credential (a one-hour ID token) is kept
+ *   in memory only and sent to POST /public/web-demo/start, which records the lead and returns a LiveKit token.
+ *   A sign-in from the panel (its Google button, or One Tap after tapping the orb or a chip) starts the call at
+ *   once; the page-load prompt and the automatic sign-in only arm the orb.
+ * - Ready before the tap: once signed in, livekit-client is imported, the connection to LiveKit is prepared and
+ *   the demo practice's greeting (the same audio the agent would play, GET /public/web-demo/config) is decoded.
+ * - Instant opening: on tap the greeting plays from the browser at once, while the mic, /start and the LiveKit
+ *   connection run behind it. /start sends the agent in straight away (the API dispatches it) and tells it the
+ *   greeting was played, so it doesn't say it again. The mic is published when the greeting ends: no echo of the
+ *   greeting reaches Ava, and the visitor can't talk over those ~3 s. Without a greeting (none rendered yet, or
+ *   the browser blocked the sound) Ava greets from the call, as before.
  * - States follow the agent's own `lk.agent.state` (listening / thinking / speaking). The transcript is
  *   LiveKit's `lk.transcription` text streams, written with textContent (never HTML).
- * - The orb follows the audio level (Web Audio analyser on the agent's voice and the microphone);
+ * - The orb follows the audio level (Web Audio analysers on the greeting, the agent's voice and the microphone);
  *   with reduced motion it only changes colour.
- * - If the browser blocks playback (autoplay rules), the orb asks for a tap and that tap turns the sound
- *   on instead of ending the call. If no agent joins the room, the call ends with a message rather than
- *   leaving the visitor in silence.
+ * - If the browser blocks playback (autoplay rules), the orb asks for a tap and that tap turns the sound on
+ *   instead of ending the call. If no agent joins the room, the call ends with a message rather than leaving the
+ *   visitor in silence.
  * - "What Ava is doing" is the agent's `laudline.activity` text stream (AI-receptionist-1/agent/activity.py):
  *   one JSON event per tool step, updated in place by id (running → done / failed / alert).
  * - The "Try saying" chips put the line to say under the orb; before a call they also start one
  *   (or, signed out, point at the Google button).
- * - The microphone opens before the demo session starts (mic.ts), so a busy or blocked microphone never
- *   spends a session or sends Ava into an empty room.
+ * - A microphone the browser hasn't been allowed yet is asked for before the demo session starts (mic.ts), so a
+ *   blocked microphone never spends a session or sends Ava into an empty room. Already allowed, it opens alongside.
+ * - The console shows how long each step took (`[talk] …`), for tests of the opening.
  */
 import type { LocalAudioTrack, RemoteTrack, Room } from 'livekit-client';
 import { acquireMic, micMessage, stopTrack } from './mic';
 import { currentRegion } from './region';
 
 type State = 'signed-out' | 'ready' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ending' | 'ended';
+type LiveKit = typeof import('livekit-client');
 
 const LABEL: Record<State, string> = {
   'signed-out': 'Sign in to talk',
@@ -39,7 +50,8 @@ const LABEL: Record<State, string> = {
 const IN_CALL: State[] = ['connecting', 'listening', 'thinking', 'speaking', 'ending'];
 const AGENT_STATES: Record<string, State> = { listening: 'listening', thinking: 'thinking', speaking: 'speaking' };
 const CREDENTIAL_MAX_AGE_MS = 50 * 60_000; // Google ID tokens last an hour
-const AGENT_JOIN_TIMEOUT_MS = 15_000; // the agent normally joins in 1–3 s
+const AGENT_JOIN_TIMEOUT_MS = 15_000; // the agent is normally in the room before the visitor
+const WARM_UP_WAIT_MS = 1_200; // a tap right after sign-in waits this long, at most, for the greeting
 const AGENT_VOICE_TRACK = 'roomio_audio'; // the agent's speech (its other audio track is background sound)
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 
@@ -52,6 +64,19 @@ interface StartResponse {
   agent_name: string;
   first_name: string;
   lead_practice_name: string;
+}
+
+interface DemoConfig {
+  livekit_url?: string;
+  max_seconds?: number;
+  /** Per region: the greeting the agent would play (same words and voice), pre-rendered. */
+  greetings?: Record<string, { key: string; text: string; url: string }>;
+}
+
+interface Greeting {
+  key: string;
+  text: string;
+  buffer: AudioBuffer;
 }
 
 interface GoogleId {
@@ -74,6 +99,7 @@ declare global {
 }
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, Math.floor(s % 60))).padStart(2, '0')}`;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function loadScript(src: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -110,6 +136,16 @@ function attribution() {
   };
 }
 
+/** True when the browser already lets this page use the microphone (no prompt will appear). */
+async function micAllowed(): Promise<boolean> {
+  try {
+    const status = await navigator.permissions?.query({ name: 'microphone' as PermissionName });
+    return status?.state === 'granted';
+  } catch {
+    return false; // Firefox and older Safari can't say: ask first, as before
+  }
+}
+
 export function initLiveDemo() {
   const root = document.querySelector<HTMLElement>('[data-live-demo]');
   if (!root) return;
@@ -141,9 +177,11 @@ export function initLiveDemo() {
   let firstName = '';
   let room: Room | null = null;
   let mic: LocalAudioTrack | MediaStreamTrack | null = null;
+  let micPublished = false;
   let audioCtx: AudioContext | null = null;
   let agentAnalyser: AnalyserNode | null = null;
   let micAnalyser: AnalyserNode | null = null;
+  let greetingAnalyser: AnalyserNode | null = null;
   let raf = 0;
   let countdown = 0;
   let deadline = 0;
@@ -151,10 +189,28 @@ export function initLiveDemo() {
   let soundBlocked = false;
   let joinTimer = 0;
   let signInReady = false;
+  /** The visitor tapped while signed out (or with an expired sign-in): start as soon as the sign-in returns. */
+  let pendingStart = false;
   /** One Google setup at a time: the idle load and an early tap must not add the script twice. */
   let signInSetup: Promise<void> | null = null;
+  // Ready before the tap
+  let lk: LiveKit | null = null;
+  let config: DemoConfig | null = null;
+  let greeting: Greeting | null = null;
+  let preparedRoom: Room | null = null;
+  let warming: Promise<void> | null = null;
+  // The opening this call
+  let greetingSource: AudioBufferSourceNode | null = null;
+  let greetingPlaying = false;
+  let agentJoined = false;
+  let t0 = 0;
   const segments = new Map<string, HTMLLIElement>();
   const steps = new Map<string, HTMLLIElement>();
+
+  /** `[talk] greeting 40 ms`: how long each step of the opening took, for tests. */
+  const mark = (step: string) => {
+    if (t0) console.info(`[talk] ${step} ${Math.round(performance.now() - t0)} ms`);
+  };
 
   const setState = (next: State) => {
     state = next;
@@ -175,15 +231,80 @@ export function initLiveDemo() {
     error.classList.toggle('hidden', !text);
   };
 
+  /** Inside a tap: create or resume the audio context, which browsers only allow from a user gesture. */
+  const unlockAudio = () => {
+    try {
+      audioCtx ??= new AudioContext();
+      return audioCtx.resume();
+    } catch {
+      return Promise.resolve();
+    }
+  };
+
+  // ── Ready before the tap ──────────────────────────────────────────────
+  const loadGreeting = async () => {
+    const g = config?.greetings?.[currentRegion()];
+    if (!g) {
+      greeting = null;
+      return;
+    }
+    if (greeting?.key === g.key) return;
+    try {
+      const res = await fetch(new URL(g.url, api).toString());
+      if (!res.ok) throw new Error(String(res.status));
+      // An offline context decodes without needing a user gesture; the buffer plays in any context.
+      const buffer = await new OfflineAudioContext(1, 1, 24_000).decodeAudioData(await res.arrayBuffer());
+      greeting = { key: g.key, text: g.text, buffer };
+    } catch {
+      greeting = null; // Ava greets from the call instead
+    }
+  };
+
+  /** Signed in: import LiveKit, prepare the connection, fetch the greeting. Safe to call again. */
+  const warmUp = () => (warming ??= (async () => {
+    try {
+      lk ??= await import('livekit-client');
+    } catch {
+      /* imported again on the tap */
+    }
+    try {
+      const res = await fetch(`${api}/public/web-demo/config`);
+      config = res.ok ? ((await res.json()) as DemoConfig) : null;
+    } catch {
+      config = null;
+    }
+    if (config?.max_seconds) {
+      maxSeconds = config.max_seconds;
+      if (!IN_CALL.includes(state)) timer.textContent = fmt(maxSeconds);
+    }
+    if (lk && config?.livekit_url && !preparedRoom) {
+      const r = new lk.Room({ audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      preparedRoom = r;
+      void r.prepareConnection(config.livekit_url).catch(() => undefined); // DNS, TLS and the nearest region, now
+    }
+    await loadGreeting();
+  })().finally(() => {
+    warming = null;
+  }));
+
   // ── Google sign-in ────────────────────────────────────────────────────
-  const onCredential = (c: string) => {
+  const onCredential = (c: string, selectBy: string) => {
     credential = c;
     credentialAt = Date.now();
     firstName = givenName(c);
     showError('');
-    setState('ready');
-    say(`${firstName ? `Thanks, ${firstName}. ` : ''}Tap the button and say hello.`);
-    orb.focus();
+    // From the panel (its button, or One Tap after a tap on the orb): the visitor asked to talk. Start now.
+    const fromPanel = pendingStart || selectBy.startsWith('btn');
+    pendingStart = false;
+    void warmUp();
+    if (fromPanel && !IN_CALL.includes(state)) {
+      void start();
+      return;
+    }
+    if (!IN_CALL.includes(state)) {
+      setState('ready');
+      say(`${firstName ? `Thanks, ${firstName}. ` : ''}Tap the button and Ava answers straight away.`);
+    }
   };
 
   const setupSignIn = async () => {
@@ -197,33 +318,42 @@ export function initLiveDemo() {
     const gid = window.google!.accounts.id;
     gid.initialize({
       client_id: clientId,
-      callback: (r: { credential?: string }) => r.credential && onCredential(r.credential),
-      auto_select: false,
+      callback: (r: { credential?: string; select_by?: string }) => r.credential && onCredential(r.credential, r.select_by ?? ''),
+      // Like LinkedIn: a visitor who signed in here before is signed in again without a click.
+      auto_select: true,
       cancel_on_tap_outside: true,
       context: 'signin',
       ux_mode: 'popup',
       itp_support: true,
+      use_fedcm_for_prompt: true,
       use_fedcm_for_button: true,
     });
     gid.renderButton(signin, { type: 'standard', theme: 'filled_black', size: 'large', text: 'continue_with', shape: 'rectangular', width: 260 });
     signInReady = true;
+    if (!credential) promptSignIn();
   };
   const ensureSignIn = () => (signInSetup ??= setupSignIn());
 
-  /** Signed out and the visitor tapped the orb or a role: show where to sign in (and offer One Tap). */
+  /** Google One Tap: automatic for a returning visitor, "Continue as …" for the rest. */
+  const promptSignIn = () => {
+    try {
+      window.google?.accounts.id.prompt();
+    } catch {
+      /* the button is still there */
+    }
+  };
+
+  /** Signed out and the visitor tapped the orb or a role: sign in, then the call starts by itself. */
   const nudgeSignIn = () => {
-    say('Continue with Google just below to start talking.');
+    pendingStart = true;
+    void unlockAudio(); // this tap is the user gesture the greeting needs later
+    say('Continue with Google and Ava answers straight away.');
     signin.dataset.nudge = 'false';
     void signin.offsetWidth; // restart the animation
     signin.dataset.nudge = 'true';
     signin.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
-    if (signInReady) {
-      try {
-        window.google?.accounts.id.prompt();
-      } catch {
-        /* the button is still there */
-      }
-    } else void ensureSignIn();
+    if (signInReady) promptSignIn();
+    else void ensureSignIn();
   };
 
   // After the page has loaded and the browser is idle, and only once the panel is near the viewport
@@ -342,10 +472,17 @@ export function initLiveDemo() {
     return Math.min(1, Math.sqrt(sum / buf.length) * 4);
   };
   let smooth = 0;
+  let shown = -1;
   const tick = () => {
-    const target = state === 'speaking' ? level(agentAnalyser) : state === 'listening' ? level(micAnalyser) * 0.8 : 0;
+    const voice = greetingPlaying ? greetingAnalyser : agentAnalyser;
+    const target = state === 'speaking' ? level(voice) : state === 'listening' ? level(micAnalyser) * 0.8 : 0;
     smooth += (target - smooth) * 0.35;
-    root.style.setProperty('--lvl', smooth.toFixed(3));
+    // On the orb only, and only when it visibly changes: a style write on the panel every frame repainted all of it.
+    const rounded = Math.round(smooth * 100) / 100;
+    if (rounded !== shown) {
+      shown = rounded;
+      orb.style.setProperty('--lvl', rounded.toFixed(2));
+    }
     raf = requestAnimationFrame(tick);
   };
 
@@ -362,19 +499,98 @@ export function initLiveDemo() {
     countdown = window.setInterval(step, 250);
   };
 
+  // ── The opening ───────────────────────────────────────────────────────
+  /** Play the pre-rendered greeting now (inside the tap's audio unlock). False if it can't be played. */
+  const playGreeting = (): boolean => {
+    if (!audioCtx || audioCtx.state !== 'running' || !greeting) return false;
+    try {
+      const src = audioCtx.createBufferSource();
+      src.buffer = greeting.buffer;
+      src.connect(audioCtx.destination);
+      greetingAnalyser = audioCtx.createAnalyser();
+      greetingAnalyser.fftSize = 512;
+      src.connect(greetingAnalyser);
+      src.onended = () => greetingEnded(src);
+      src.start();
+      greetingSource = src;
+      greetingPlaying = true;
+    } catch {
+      return false;
+    }
+    mark('greeting');
+    setState('speaking');
+    say('Ava is speaking.');
+    panes.hidden = false;
+    setLine(addLine('agent'), greeting.text);
+    if (!reduced && !raf) raf = requestAnimationFrame(tick);
+    return true;
+  };
+
+  const stopGreeting = () => {
+    const src = greetingSource;
+    greetingSource = null;
+    greetingPlaying = false;
+    try {
+      src?.stop();
+    } catch {
+      /* already stopped */
+    }
+  };
+
+  const greetingEnded = (src: AudioBufferSourceNode) => {
+    if (src !== greetingSource) return; // stopped by cleanup
+    greetingSource = null;
+    greetingPlaying = false;
+    mark('greeting done');
+    if (!room) return;                  // still connecting: the mic is published once connected
+    void publishMic();
+    listenOrWait();
+  };
+
+  /** After the opening: the visitor's turn if Ava is there, else "Connecting…" until she joins. */
+  const listenOrWait = () => {
+    if (!IN_CALL.includes(state) || state === 'ending') return;
+    if (agentJoined) {
+      setState('listening');
+      say(soundBlocked ? 'Your browser blocked the sound. Tap the button to hear Ava.' : 'Go ahead, Ava is listening.');
+    } else {
+      setState('connecting');
+      say('Connecting you to Ava…');
+    }
+  };
+
+  const publishMic = async () => {
+    if (!room || !mic || micPublished || !lk) return;
+    micPublished = true;
+    try {
+      await room.localParticipant.publishTrack(mic, { source: lk.Track.Source.Microphone });
+      const micMst = room.localParticipant.getTrackPublication(lk.Track.Source.Microphone)?.track?.mediaStreamTrack;
+      if (micMst) micAnalyser = analyser(micMst);
+      mark('mic on');
+    } catch {
+      showError("Your microphone couldn't be connected. End the call and try again.");
+    }
+  };
+
   // ── Call ──────────────────────────────────────────────────────────────
   const cleanup = () => {
     cancelAnimationFrame(raf);
+    raf = 0;
     window.clearInterval(countdown);
     window.clearTimeout(joinTimer);
+    stopGreeting();
     soundBlocked = false;
-    root.style.setProperty('--lvl', '0');
+    agentJoined = false;
+    micPublished = false;
+    shown = -1;
+    orb.style.setProperty('--lvl', '0');
     audioBox.replaceChildren();
-    agentAnalyser = micAnalyser = null;
+    agentAnalyser = micAnalyser = greetingAnalyser = null;
     segments.clear();
     stopTrack(mic);
     mic = null;
     room = null;
+    t0 = 0;
   };
 
   const ended = () => {
@@ -383,6 +599,7 @@ export function initLiveDemo() {
     timer.textContent = fmt(maxSeconds);
     setState('ended');
     say('Call ended. Tap the button to talk again.');
+    if (credential) void warmUp(); // a fresh connection for "Talk again"
   };
 
   const fail = (text: string) => {
@@ -394,11 +611,18 @@ export function initLiveDemo() {
 
   const start = async () => {
     if (!credential || Date.now() - credentialAt > CREDENTIAL_MAX_AGE_MS) {
+      // Signed out, or the sign-in is older than Google allows: sign in again (automatic for a returning
+      // visitor), then the call starts by itself.
       credential = '';
+      pendingStart = true;
+      void unlockAudio();
       setState('signed-out');
-      say('Please sign in with Google again.');
+      say('Continue with Google and Ava answers straight away.');
+      if (signInReady) promptSignIn();
+      else void ensureSignIn();
       return;
     }
+    t0 = performance.now();
     showError('');
     setState('connecting');
     say('Connecting you to the practice…');
@@ -406,30 +630,45 @@ export function initLiveDemo() {
     resetSteps();
     saved.textContent = '';
     // Inside the tap: unlock audio before any await, or Safari keeps it muted.
-    audioCtx ??= new AudioContext();
-    void audioCtx.resume();
+    const unlocked = unlockAudio();
 
-    // The microphone first: if it can't open, don't spend a demo session (or send Ava into an empty room).
-    say('Opening your microphone…');
-    try {
-      mic = await acquireMic();
-    } catch (e) {
-      return fail(micMessage(e));
+    // A microphone the browser hasn't been allowed yet is asked for first: if it's refused, no demo is spent
+    // (and Ava isn't sent into an empty room). Already allowed, it opens alongside everything else.
+    let micReady: Promise<LocalAudioTrack | MediaStreamTrack>;
+    if (await micAllowed()) {
+      micReady = acquireMic();
+      micReady.catch(() => undefined); // handled below
+    } else {
+      say('Allow the microphone, and Ava answers straight away.');
+      try {
+        mic = await acquireMic();
+      } catch (e) {
+        return fail(micMessage(e));
+      }
+      micReady = Promise.resolve(mic);
+      mark('mic allowed');
     }
-    say('Connecting you to the practice…');
+
+    // Signed in a moment ago: the greeting may still be loading.
+    if (warming) await Promise.race([warming, sleep(WARM_UP_WAIT_MS)]);
+    await unlocked.catch(() => undefined);
+    const greeted = playGreeting() ? greeting!.key : '';
+    if (!greeted) say('Connecting you to the practice…');
 
     let res: Response;
     try {
       res = await fetch(`${api}/public/web-demo/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential, region: currentRegion(), ...attribution() }),
+        body: JSON.stringify({ credential, region: currentRegion(), greeted, ...attribution() }),
       });
     } catch {
       return fail("Can't reach the demo right now. Please try again in a minute.");
     }
     const body = (await res.json().catch(() => ({}))) as Partial<StartResponse> & { detail?: string };
+    mark('token');
     if (res.status === 401) {
+      cleanup();
       credential = '';
       setState('signed-out');
       showError(body.detail || 'Please sign in with Google again.');
@@ -439,8 +678,16 @@ export function initLiveDemo() {
     maxSeconds = body.max_seconds ?? maxSeconds;
 
     try {
-      const { Room: LkRoom, RoomEvent, Track, ParticipantKind } = await import('livekit-client');
-      const r = new LkRoom({ audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      mic = await micReady;
+    } catch (e) {
+      return fail(micMessage(e));
+    }
+
+    try {
+      lk ??= await import('livekit-client');
+      const { Room: LkRoom, RoomEvent, Track, ParticipantKind } = lk;
+      const r = preparedRoom ?? new LkRoom({ audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      preparedRoom = null;
       room = r;
 
       r.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, publication) => {
@@ -456,10 +703,17 @@ export function initLiveDemo() {
         setState(state);
         if (soundBlocked) say('Your browser blocked the sound. Tap the button to hear Ava.');
       });
+      r.on(RoomEvent.ParticipantConnected, (participant) => {
+        if (participant.kind !== ParticipantKind.AGENT || agentJoined) return;
+        agentJoined = true;
+        mark('Ava joined');
+        if (!greetingPlaying && state === 'connecting') listenOrWait();
+      });
       r.on(RoomEvent.ParticipantAttributesChanged, (_changed, participant) => {
         if (participant === r.localParticipant) return;
         const next = AGENT_STATES[participant.attributes['lk.agent.state'] ?? ''];
-        if (next && IN_CALL.includes(state) && state !== 'ending') {
+        // While the browser plays the opening, the orb stays on it.
+        if (next && !greetingPlaying && IN_CALL.includes(state) && state !== 'ending') {
           setState(next);
           say(next === 'speaking' ? 'Ava is speaking. Interrupt any time.' : next === 'thinking' ? 'Ava is thinking…' : 'Go ahead, Ava is listening.');
         }
@@ -490,22 +744,31 @@ export function initLiveDemo() {
       });
 
       await r.connect(body.url, body.token);
-      await r.localParticipant.publishTrack(mic!, { source: Track.Source.Microphone });
+      mark('connected');
+      // Ava is usually in the room already: /start sent her in before the browser connected.
+      if ([...r.remoteParticipants.values()].some((p) => p.kind === ParticipantKind.AGENT)) {
+        agentJoined = true;
+        mark('Ava there');
+      }
+      if (!greetingPlaying) await publishMic(); // with an opening playing, the mic goes on when it ends
       try {
         await r.startAudio();
       } catch {
         // Not fatal: the orb asks for a tap (AudioPlaybackStatusChanged) and that tap retries.
       }
       soundBlocked = !r.canPlaybackAudio;
-      const micMst = r.localParticipant.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack;
-      if (micMst) micAnalyser = analyser(micMst);
-      // The agent may already be speaking its greeting; don't overwrite that.
-      if (state === 'connecting') setState('listening');
-      else setState(state);
       panes.hidden = false;
-      say(soundBlocked
-        ? 'Your browser blocked the sound. Tap the button to hear Ava.'
-        : `Connected to ${body.practice_name ?? 'the practice'}. Ava will answer in a moment.`);
+      if (!greetingPlaying) {
+        if (greeted) listenOrWait(); // the opening finished while connecting
+        else {
+          // The agent may already be speaking its greeting; don't overwrite that.
+          if (state === 'connecting') setState(agentJoined ? 'listening' : 'connecting');
+          else setState(state);
+          say(soundBlocked
+            ? 'Your browser blocked the sound. Tap the button to hear Ava.'
+            : `Connected to ${body.practice_name ?? 'the practice'}. Ava will answer in a moment.`);
+        }
+      }
       startCountdown(maxSeconds);
       // A worker that is down or busy would otherwise leave the visitor in silence for the whole call.
       joinTimer = window.setTimeout(() => {
@@ -515,7 +778,7 @@ export function initLiveDemo() {
         void r.disconnect();
         showError("The receptionist didn't pick up. Please try again in a minute, or play the sample calls below.");
       }, AGENT_JOIN_TIMEOUT_MS);
-      if (!reduced) raf = requestAnimationFrame(tick);
+      if (!reduced && !raf) raf = requestAnimationFrame(tick);
     } catch {
       const r = room;
       room = null;   // so its Disconnected event doesn't show "Call ended" over the error
@@ -526,9 +789,13 @@ export function initLiveDemo() {
   };
 
   const stop = () => {
-    if (!room) return ended();
+    if (!room) {
+      stopGreeting();
+      return ended();
+    }
     setState('ending');
     say('Ending the call…');
+    stopGreeting();
     void room.disconnect();
   };
 
@@ -555,7 +822,10 @@ export function initLiveDemo() {
       else if (state === 'ready' || state === 'ended') void start();
     }),
   );
-  document.addEventListener('regionchange', () => pickRole(roles.find((b) => b.getAttribute('aria-pressed') === 'true') ?? null));
+  document.addEventListener('regionchange', () => {
+    pickRole(roles.find((b) => b.getAttribute('aria-pressed') === 'true') ?? null);
+    if (credential) void loadGreeting(); // the other region's practice has its own greeting
+  });
   again.addEventListener('click', () => void start());
   window.addEventListener('pagehide', () => void room?.disconnect());
 

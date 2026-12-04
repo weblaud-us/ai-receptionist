@@ -26,11 +26,10 @@ _client: Optional[AsyncIOMotorClient] = None
 _db: Optional[AsyncIOMotorDatabase] = None
 
 
-async def connect_db(ensure_indexes: Optional[bool] = None):
-    """
-    Create the process-wide client. Call once per process, inside its event loop.
-    ensure_indexes: None = only in development (production runs the migration on deploy).
-    """
+def create_client() -> None:
+    """Create the process-wide client without touching an event loop: Motor binds to the loop that first uses it,
+    and PyMongo underneath opens its connections in its own threads. agent/db.prewarm_db creates it in a spare
+    call process before any call, so the call doesn't pay for DNS, TLS and sign-in to Atlas."""
     global _client, _db
     _client = AsyncIOMotorClient(
         settings.MONGODB_URI,
@@ -44,6 +43,14 @@ async def connect_db(ensure_indexes: Optional[bool] = None):
         retryWrites=True,
     )
     _db = _client[settings.MONGODB_DB_NAME]
+
+
+async def connect_db(ensure_indexes: Optional[bool] = None):
+    """
+    Create the process-wide client. Call once per process, inside its event loop.
+    ensure_indexes: None = only in development (production runs the migration on deploy).
+    """
+    create_client()
     if ensure_indexes if ensure_indexes is not None else settings.is_development:
         await _create_indexes(_db)
     logger.info("✅ MongoDB connected → db=%s", settings.MONGODB_DB_NAME)

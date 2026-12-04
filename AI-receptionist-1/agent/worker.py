@@ -29,6 +29,7 @@ import gc
 import logging
 import math
 import os
+import time
 from typing import Any, Optional
 
 from config import settings
@@ -50,26 +51,26 @@ from livekit.agents.worker import ServerEnvOption  # noqa: E402
 from livekit.plugins import silero  # noqa: E402
 
 from agent import humanize, voice_health  # noqa: E402
-from agent import language_spot  # noqa: E402
-from agent.db import ensure_db  # noqa: E402
+from agent import forkserver, language_spot  # noqa: E402
+from agent.db import ensure_db, prewarm_db  # noqa: E402
 from agent.health import attach_provider_health, attach_stall_counter, install_output_buffer  # noqa: E402
 from agent.persistence import CallRecorder, load_contact, record_contact_call  # noqa: E402
 from agent.profile import VoiceProfile, resolve_profile, unassigned_profile  # noqa: E402
 from agent.receptionist import (  # noqa: E402
     BusyLineAgent, CallTimeLimit, DtmfWatcher, ReceptionistAgent, ServiceUnavailableAgent, SilenceWatcher,
-    UnassignedNumberAgent,
+    UnassignedNumberAgent, hang_up,
 )
 from agent.session_factory import build_session, endpointing, noise_filter, ssl_context  # noqa: E402
 from agent.state import CallState  # noqa: E402
 from agent.telemetry import attach_telemetry  # noqa: E402
 from agent.turn_tuning import attach_turn_tuning  # noqa: E402
 from agent import web_demo as web_demo_calls  # noqa: E402
-from core import concurrency, languages  # noqa: E402
+from core import concurrency, languages, worker_identity  # noqa: E402
 from core.billing.usage import gate as billing_gate  # noqa: E402
 from core.phone import mask_phone  # noqa: E402
 from core.services import confirmation_calls  # noqa: E402
 from core.services.scheduling import prefetch_availability  # noqa: E402
-from core.services.web_demo import is_demo_tenant  # noqa: E402
+from core.services.web_demo import DISPATCH_KIND as WEB_DEMO_KIND, is_demo_tenant  # noqa: E402
 
 logger = logging.getLogger("agent.worker")
 
@@ -85,6 +86,7 @@ def prewarm(proc: JobProcess) -> None:
     _preload_call_modules()
     install_output_buffer(settings.VOICE_OUTPUT_BUFFER_MS)
     ssl_context()                             # the LLM clients' TLS setup: ~0.4 s of CPU, not on a call
+    prewarm_db()                              # open the database connection now, not while a caller waits
     # Everything loaded so far lives for the whole process: keep it out of the garbage collector's full
     # passes, which otherwise scan it all mid-call (a stall the caller hears).
     gc.collect()
@@ -239,7 +241,7 @@ async def _run_busy_line(ctx: JobContext, state: CallState) -> None:
     recorder = CallRecorder(state)
     ctx.add_shutdown_callback(recorder.finish)
     await session.start(agent=BusyLineAgent(state), room=ctx.room,
-                        room_options=room_io.RoomOptions(delete_room_on_close=True))
+                        room_options=room_io.RoomOptions(delete_room_on_close=True), record=False)
 
 
 async def _run_unavailable(ctx: JobContext, state: CallState, gate: str) -> None:
@@ -248,7 +250,7 @@ async def _run_unavailable(ctx: JobContext, state: CallState, gate: str) -> None
     recorder = CallRecorder(state)
     ctx.add_shutdown_callback(recorder.finish)
     await session.start(agent=ServiceUnavailableAgent(state, gate), room=ctx.room,
-                        room_options=room_io.RoomOptions(delete_room_on_close=True))
+                        room_options=room_io.RoomOptions(delete_room_on_close=True), record=False)
 
 
 _noise_filter = noise_filter          # moved to agent/session_factory.py (the sales agent uses it too)
@@ -267,9 +269,14 @@ def _tag_sentry(state: CallState) -> None:
 
 @server.rtc_session(agent_name=settings.LIVEKIT_AGENT_NAME)
 async def entrypoint(ctx: JobContext) -> None:
+    job_started = time.monotonic()
     call_id_var.set(ctx.room.name)
     meta = _job_metadata(ctx)
+    if meta.get("kind") == WEB_DEMO_KIND:     # the landing demo: sent in before the visitor arrives
+        await _run_web_demo(ctx, meta, job_started)
+        return
     await ctx.connect()                       # no database work before this line
+    connected_at = time.monotonic()
     if meta.get("kind") == confirmation_calls.KIND:    # plan 2.5: an outbound confirmation call, not a caller
         await ensure_db()
         from agent.confirm import run_confirmation
@@ -278,8 +285,10 @@ async def entrypoint(ctx: JobContext) -> None:
         return
     db_ready = asyncio.create_task(ensure_db())
     participant = await ctx.wait_for_participant()
+    joined_at = time.monotonic()
     caller = _caller_attributes(participant)
     await db_ready                            # the client is lazy; this is near-instant
+    db_at = time.monotonic()
     profile = await _resolve(caller)
 
     if profile is None:                       # unknown number: neutral message, hang up, alert
@@ -289,10 +298,70 @@ async def entrypoint(ctx: JobContext) -> None:
         recorder = CallRecorder(state)
         ctx.add_shutdown_callback(recorder.finish)
         await session.start(agent=UnassignedNumberAgent(state), room=ctx.room,
-                            room_options=room_io.RoomOptions(delete_room_on_close=True))
+                            room_options=room_io.RoomOptions(delete_room_on_close=True), record=False)
         return
 
     state = _call_state(ctx, caller, profile)
+    _start_timeline(state, job_started, connected=connected_at, joined=joined_at, db=db_at)
+    await _run_receptionist(ctx, state, profile)
+
+
+async def _run_web_demo(ctx: JobContext, meta: dict[str, Any], job_started: float) -> None:
+    """The landing demo (core/services/web_demo.py): /start sends the agent in as the visitor's browser starts
+    connecting, so connecting, the practice and the session are done by the time the visitor arrives. Everything
+    about the visitor comes from the dispatch metadata, which only the API can create (it holds the LiveKit secret):
+    the practice, their lead, the identity in their token (the session links to that participant only) and whether
+    their browser already played the greeting."""
+    identity = str(meta.get("identity") or "")
+    caller = {"is_sip": False, "dialed": None, "caller": None, "sip_call_id": None, "sip_trunk_id": None,
+              "tenant_id": meta.get("tenant_id"), "web_demo_lead": meta.get("lead_id")}
+    marks: dict[str, float] = {}
+
+    async def connect() -> None:
+        await ctx.connect()
+        marks["connected"] = time.monotonic()
+
+    async def practice() -> Optional[VoiceProfile]:
+        await ensure_db()
+        marks["db"] = time.monotonic()
+        return await _resolve(caller)
+
+    _, profile = await asyncio.gather(connect(), practice())
+    if profile is None or not is_demo_tenant(profile.business_id) or not identity:
+        logger.error("Web demo %s can't start (practice %s)", ctx.room.name, caller["tenant_id"])
+        await hang_up("web_demo_unavailable")
+        return
+    state = _call_state(ctx, caller, profile)
+    _start_timeline(state, job_started, **marks)
+    visitor = asyncio.ensure_future(_wait_for_visitor(ctx, identity, state))
+    await _run_receptionist(ctx, state, profile, identity=identity, browser_greeting=bool(meta.get("greeted")),
+                            visitor=visitor)
+
+
+async def _wait_for_visitor(ctx: JobContext, identity: str, state: CallState) -> bool:
+    """The landing demo's visitor joined within WEB_DEMO_JOIN_TIMEOUT_S (False: they closed the page, or their
+    connection failed)."""
+    try:
+        await asyncio.wait_for(ctx.wait_for_participant(identity=identity), settings.WEB_DEMO_JOIN_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        return False
+    state.mark("joined")
+    return True
+
+
+def _start_timeline(state: CallState, job_started: float, **steps: float) -> None:
+    """Steps that happened before the call's state existed, in ms from the job's arrival (CallState.mark)."""
+    state.job_started_monotonic = job_started
+    for step, at in steps.items():
+        state.start_timeline_ms[step] = int((at - job_started) * 1000)
+    state.mark("profile")
+
+
+async def _run_receptionist(ctx: JobContext, state: CallState, profile: VoiceProfile, *, identity: str = "",
+                            browser_greeting: bool = False, visitor: Optional[asyncio.Future[bool]] = None) -> None:
+    """The receptionist call, once the practice is known. `visitor` (the landing demo): the browser visitor isn't
+    in the room yet. The session starts anyway (a greeting it says waits for the visitor to hear it); the demo's
+    time cap and silence handling start when they join, and a visitor who never joins ends the call."""
     _tag_sentry(state)
     gate = billing_gate(profile.tenant)
     if gate != "ok":                          # Phase 5: suspended or over a hard cap — never silence
@@ -314,10 +383,12 @@ async def entrypoint(ctx: JobContext) -> None:
     stop_counting_stalls = attach_stall_counter(state, settings.VOICE_STALL_WARN_MS)
     recorder = CallRecorder(state)
     recorder.attach(session)
-    SilenceWatcher(session, state)
+    if visitor is None:
+        SilenceWatcher(session, state)
     if state.channel == "phone":
         DtmfWatcher(ctx.room, session, state)      # "press 0 for a person" (Phase 6)
     agent = ReceptionistAgent(state)
+    agent.browser_greeting = browser_greeting      # the landing demo's browser played it already
     # Look the caller up now, while the session starts and the greeting plays; their first reply
     # waits briefly for it (ReceptionistAgent.on_user_turn_completed).
     agent.history_task = asyncio.create_task(_load_history(agent, state))
@@ -330,29 +401,53 @@ async def entrypoint(ctx: JobContext) -> None:
             handle.cancel()
         for limit in time_limit:
             limit.cancel()
+        if visitor is not None and not visitor.done():
+            visitor.cancel()
         stop_counting_stalls()
         await concurrency.release(profile.business_id, state.call_id)
         await recorder.finish(reason)
     ctx.add_shutdown_callback(_on_shutdown)
 
+    room_options = room_io.RoomOptions(
+        audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter(state.channel)),
+        delete_room_on_close=True,            # caller hangs up → room (and job) closes
+    )
+    if identity:
+        room_options.participant_identity = identity   # the landing demo: only the visitor named in the dispatch
     await session.start(
         agent=agent,
         room=ctx.room,
-        room_options=room_io.RoomOptions(
-            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter(state.channel)),
-            delete_room_on_close=True,        # caller hangs up → room (and job) closes
-        ),
+        room_options=room_options,
+        # Never recorded (owner, 2026-11-23). Left unset, livekit-agents follows LiveKit Cloud's project
+        # switch and uploads the call's audio, transcript and logs when it is on.
+        record=False,
     )
+    state.mark("session")
 
     recorder.start()
-    if state.web_demo_lead_id:                     # landing-page demo: a hard cap with a wrap-up line
+    if visitor is not None:                         # the landing demo: its clock starts when the visitor arrives
+        asyncio.create_task(_when_visitor_joins(visitor, session, state, demo_timers))
+    elif state.web_demo_lead_id:                   # landing-page demo joined on its own: a hard cap, wrap-up line
         demo_timers.extend(web_demo_calls.start_timers(session, settings.WEB_DEMO_MAX_SECONDS))
     else:                                          # the practice's max_call_minutes, wrap-up a minute before
         time_limit.append(CallTimeLimit(session, state, profile.tenant.agent.max_call_minutes * 60))
-    # While the greeting plays: fetch this week's diary so "when can I come in?" doesn't wait on the PMS.
+    # While the greeting plays (or the demo's visitor is still connecting): fetch this week's diary so "when can
+    # I come in?" doesn't wait on the PMS.
     asyncio.create_task(prefetch_availability(state.tool_context().repos(), profile.tenant))
     asyncio.create_task(record_contact_call(state))
     asyncio.create_task(_start_background_audio(ctx, session, state))
+
+
+async def _when_visitor_joins(visitor: asyncio.Future[bool], session: Any, state: CallState,
+                              demo_timers: list[asyncio.TimerHandle]) -> None:
+    if not await visitor:
+        logger.info("Web demo %s: the visitor never joined; closing the room", state.call_id)
+        state.set_outcome("visitor_never_joined", override=True)   # kept (the shutdown sets ended_reason)
+        state.web_demo_lead_id = None              # nothing to add to their lead: there was no call
+        await hang_up("visitor_never_joined")
+        return
+    demo_timers.extend(web_demo_calls.start_timers(session, settings.WEB_DEMO_MAX_SECONDS))
+    SilenceWatcher(session, state)
 
 
 def main() -> None:
@@ -360,14 +455,29 @@ def main() -> None:
                if not getattr(settings, v)]
     if missing:
         raise SystemExit(f"Missing settings for the voice agent: {', '.join(missing)}")
+    worker_identity.check_or_exit(settings.LIVEKIT_AGENT_NAME, logger)   # the laptop's name never on the server
     _export_livekit_credentials()           # job processes inherit it (prewarm sets it again per process)
-    logger.info("Voice agent '%s' (env=%s, telephony=%s, LLM %s%s, STT %s, TTS %s, drain %ss, redis %s)",
-                settings.LIVEKIT_AGENT_NAME, settings.APP_ENV, settings.telephony_provider, settings.VOICE_LLM_MODEL,
+    logger.info("Voice agent '%s' on %s (env=%s, telephony=%s, LLM %s%s, STT %s, TTS %s, drain %ss, redis %s)",
+                settings.LIVEKIT_AGENT_NAME, worker_identity.worker_host(), settings.APP_ENV,
+                settings.telephony_provider, settings.VOICE_LLM_MODEL,
                 f" → {settings.VOICE_LLM_FALLBACK_MODEL}" if settings.VOICE_LLM_FALLBACK_MODEL else "",
                 settings.VOICE_STT_PROVIDER, settings.VOICE_TTS_PROVIDER, settings.LIVEKIT_DRAIN_TIMEOUT,
                 "on" if settings.redis_enabled else "off (no per-business call limit)")
+    _skip_local_models()
+    if (cpus := worker_identity.count_own_cpus()) is not None:
+        logger.info("Load counted on this worker's %d CPUs (its cpuset), not the whole host", cpus)
+    if forkserver.register("agent.preload"):
+        logger.info("Shared module on: call processes start with agent.preload already imported")
     single_handler_for_livekit(settings.LOG_LEVEL)
     cli.run_app(server)
+
+
+def _skip_local_models() -> None:
+    """LiveKit preloads its local voice-activity and turn models (the turn weights are ~244 MB) unless told not to.
+    We use Silero for voice activity, Flux decides English turns, and other languages use LiveKit's cloud turn model
+    without a local fallback (session_factory.turn_detection), so neither is needed. An explicit
+    LIVEKIT_AGENTS_PRELOAD_LOCAL_INFERENCE in the environment still wins."""
+    os.environ.setdefault("LIVEKIT_AGENTS_PRELOAD_LOCAL_INFERENCE", "0")
 
 
 if __name__ == "__main__":

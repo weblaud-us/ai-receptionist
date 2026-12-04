@@ -96,6 +96,9 @@ EDITABLE: Dict[str, Spec] = {
          "Keep it on the other provider from the main model (claude-* = Anthropic, else OpenAI)."),
         ("VOICE_LLM_HEDGE_AFTER_S", "Start the fallback after (s)",
          "Seconds the main LLM may stay silent before the fallback starts alongside it. 0 = only after it fails."),
+        ("VOICE_LLM_THINKING", "Claude thinking on calls",
+         "off = Claude answers without thinking first (sooner). Compare with scripts/llm_benchmark.py and the evals "
+         "before switching. Models that always think keep their default."),
         ("OPENAI_MODEL", "Text model", "WhatsApp replies, summaries, the sales copilot."),
         ("OPENAI_TEMPERATURE", "Text model temperature"),
         ("VOICE_STT_MODEL", "Speech-to-text model", "flux-general-en = Deepgram Flux; nova-3 = the previous setup."),
@@ -284,6 +287,9 @@ EDITABLE: Dict[str, Spec] = {
         ("AI_DISCLOSURE_UPFRONT_EXTRA", "Extra places that need an AI disclosure up front",
          "Only adds places; the law's list is in code.", {"list": True}),
         ("SMS_ENABLED", "Send SMS", "A product decision: Spam Act / PECR consent rules apply."),
+        ("CALL_NOTICE_IN_GREETING", "Transcription notice in the greeting",
+         "Callers are told the call is transcribed (AU two-party consent states, UK GDPR). Switch off only after "
+         "legal advice. A practice's own notice is still spoken."),
     ], legal=True),
 }
 
@@ -371,6 +377,14 @@ async def refresh(max_age_s: float = REFRESH_S, *, db: Any = None, timeout: Opti
     _state["read_ok"] = True
     _remember(doc or {})
     return True
+
+
+def apply_prewarmed(doc: Dict[str, Any]) -> None:
+    """A spare call process read this environment's settings synchronously before its call (agent/db.prewarm_db).
+    The call still refreshes them when it starts, now with the 1 s cap: the connection is open."""
+    _state["loaded_at"] = time.monotonic()
+    _state["read_ok"] = True
+    _remember(doc)
 
 
 def _remember(doc: Dict[str, Any]) -> None:
@@ -469,6 +483,10 @@ async def save(db: Any, changes: Dict[str, Any], *, rev: int, by: str, by_email:
         await db[HISTORY].insert_many(rows)
     logger.warning("Platform settings (%s) changed by %s: %s", env, by_email, ", ".join(r["key"] for r in rows))
     _remember({"values": merged, "rev": current_rev + 1, "updated_at": now, "updated_by": by_email})
+    from core import demo_greeting
+
+    if demo_greeting.touches_voice(r["key"] for r in rows):
+        await demo_greeting.forget()          # the landing demo's greeting was rendered in the old voice
     _state["loaded_at"] = time.monotonic()
     return view()
 

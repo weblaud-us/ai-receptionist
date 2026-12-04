@@ -25,6 +25,7 @@ from core.billing import carrier_rates
 from core.billing.costs import call_cost_usd
 from core.billing.usage import refresh_period_usage
 from core.compliance.ai_disclosure import asks_if_ai
+from core import worker_identity
 from core.integrations import webhooks
 from core.phone import mask_phone
 from core.repositories import Repos
@@ -81,6 +82,8 @@ def call_document(state: CallState, *, final: bool) -> dict[str, Any]:
         "sip_call_id": state.sip_call_id,
         "sip_trunk_id": state.sip_trunk_id,
         "agent_name": state.agent_name or settings.LIVEKIT_AGENT_NAME,
+        "worker_host": worker_identity.worker_host(),       # which machine took the call (server or a laptop)
+        "worker_env": settings.APP_ENV,
         "campaign_id": state.campaign_id,
         "lead_id": state.lead_id,
         "attempt_id": state.attempt_id,
@@ -95,6 +98,8 @@ def call_document(state: CallState, *, final: bool) -> dict[str, Any]:
         "turns": state.turns,
         "latency": summarise(state.turns),
         "greeting_latency_s": state.greeting_latency_s,
+        "browser_greeting": state.browser_greeting,           # the landing demo's browser played the opening
+        "start_timeline_ms": state.start_timeline_ms,         # how the call got going (ms from the job's arrival)
         "tools_used": state.tools_used,
         "provider_errors": state.provider_errors,
         "fallbacks": state.fallbacks,
@@ -120,6 +125,12 @@ def call_document(state: CallState, *, final: bool) -> dict[str, Any]:
         doc["duration_s"] = round((now - state.started_at).total_seconds(), 1)
         doc["ended_reason"] = state.ended_reason
     return doc
+
+
+def note_said(state: CallState, role: str, text: str) -> None:
+    """Words that are part of the call but weren't spoken by the session (the landing demo's greeting, played by
+    the visitor's browser): into the transcript like any other line."""
+    state.transcript.append({"role": role, "text": text, "at": _utcnow(), "interrupted": False})
 
 
 class CallRecorder:

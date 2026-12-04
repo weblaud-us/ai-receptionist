@@ -19,6 +19,8 @@ without a visit.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
@@ -31,6 +33,26 @@ from core.sensitive import drop_ciphertext, seal, unseal
 from core.tenancy.ids import new_id
 
 logger = logging.getLogger(__name__)
+
+# The demo's agent is sent in by the API at /start, as the visitor's browser starts connecting (an explicit
+# dispatch, not one on join), so connecting, the practice and the session are ready by the time the visitor
+# arrives (agent/worker.py, _run_web_demo). The dispatch metadata names the visitor: the session links to them.
+DISPATCH_KIND = "web_demo"
+_livekit: Any = None
+_livekit_loop: Optional[asyncio.AbstractEventLoop] = None
+
+
+async def dispatch_agent(room: str, metadata: Dict[str, Any]) -> None:
+    """Send the receptionist into `room` now. One LiveKit API client per process, so the connection stays warm."""
+    global _livekit, _livekit_loop
+    from livekit import api
+
+    loop = asyncio.get_running_loop()
+    if _livekit is None or _livekit_loop is not loop:
+        _livekit = api.LiveKitAPI(settings.LIVEKIT_URL, settings.LIVEKIT_API_KEY, settings.LIVEKIT_API_SECRET)
+        _livekit_loop = loop
+    await _livekit.agent_dispatch.create_dispatch(api.CreateAgentDispatchRequest(
+        agent_name=settings.LIVEKIT_AGENT_NAME, room=room, metadata=json.dumps(metadata)))
 
 DEMO_LEADS = "web_demo_leads"
 STATUSES = ("new", "contacted", "qualified", "not_a_fit")

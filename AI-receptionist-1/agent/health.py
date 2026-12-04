@@ -32,8 +32,22 @@ logger = logging.getLogger(__name__)
 LIVEKIT_LOGGER = "livekit.agents"
 STARVED_CPU_SHARE = 0.2          # used under 20 % of the stall on the CPU: something else had the machine
 MAX_STALL_DETAILS = 10           # per call, on the call document (`audio_stall_details`)
+STALL_STACK_FRAMES = 4           # innermost frames kept per stall: the 0.3-0.5 s ones all end in LiveKit's FFI
 _FRAME_RE = re.compile(r'File "([^"]+)", line (\d+), in ([^\s]+)')
 _OUR_CODE = ("agent", "core", "routers", "database", "jobs", "utils")
+
+
+def _fmt_frame(frame: tuple[str, str, str]) -> str:
+    path = frame[0].replace("\\", "/")
+    parts = path.split("/")
+    short = "/".join(parts[-2:]) if len(parts) > 1 else path
+    return f"{short}:{frame[1]} {frame[2]}"
+
+
+def stack_tail(stack: Any, n: int = STALL_STACK_FRAMES) -> list[str]:
+    """The `n` innermost frames of LiveKit's sampled stack, innermost last: which call into the FFI it was."""
+    frames = _FRAME_RE.findall(stack) if isinstance(stack, str) else []
+    return [_fmt_frame(f) for f in frames[-n:]]
 
 
 def _where(stack: Any) -> tuple[str, str]:
@@ -90,6 +104,9 @@ class StallCounter(logging.Handler):
                                ("at", at), ("ours", ours)):
                 if value:
                     detail[key] = str(value)[:160]
+            tail = stack_tail(getattr(record, "stack", None))
+            if tail:
+                detail["stack"] = tail
             details.append(detail)
 
 

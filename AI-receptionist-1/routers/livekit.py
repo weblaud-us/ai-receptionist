@@ -101,9 +101,11 @@ def livekit_configured() -> bool:
 
 
 def mint_browser_token(tenant: TenantConfig, room: str, attributes: Optional[dict[str, str]] = None,
-                       ttl_s: int = CALL_LINK_TTL_SECONDS) -> tuple[str, str]:
+                       ttl_s: int = CALL_LINK_TTL_SECONDS, *, dispatch_on_join: bool = True) -> tuple[str, str]:
     """A LiveKit JWT that lets one browser join `room` with a microphone and summons the receptionist
-    for `tenant`. Returns (jwt, identity). Raises 503 when LiveKit isn't configured."""
+    for `tenant`. Returns (jwt, identity). Raises 503 when LiveKit isn't configured.
+    `dispatch_on_join=False`: the caller sends the agent in itself (the landing demo does, before the browser
+    joins); never both, or two agents would answer."""
     if not livekit_configured():
         logger.error("LiveKit not configured (LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET)")
         raise HTTPException(status_code=503, detail="Calling is temporarily unavailable.")
@@ -111,7 +113,7 @@ def mint_browser_token(tenant: TenantConfig, room: str, attributes: Optional[dic
     from livekit import api
 
     identity = f"guest_{uuid.uuid4().hex[:8]}"  # server-chosen; never trust a client identity
-    token = (
+    grant = (
         api.AccessToken(settings.LIVEKIT_API_KEY, settings.LIVEKIT_API_SECRET)
         .with_identity(identity)
         .with_ttl(timedelta(seconds=ttl_s))
@@ -125,14 +127,14 @@ def mint_browser_token(tenant: TenantConfig, room: str, attributes: Optional[dic
             can_subscribe=True,
             can_publish_data=False,
         ))
+    )
+    if dispatch_on_join:
         # The worker registers under an explicit agent name, so rooms aren't auto-dispatched:
         # joining with this token asks LiveKit to send the receptionist into the room.
-        .with_room_config(api.RoomConfiguration(
+        grant = grant.with_room_config(api.RoomConfiguration(
             agents=[api.RoomAgentDispatch(agent_name=settings.LIVEKIT_AGENT_NAME)],
         ))
-        .to_jwt()
-    )
-    return token, identity
+    return grant.to_jwt(), identity
 
 
 async def _allow_public_call(request: Request) -> bool:

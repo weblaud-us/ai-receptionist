@@ -169,6 +169,8 @@ async def context(tp: TenantPrincipal = Depends(_member_any_status)):
         # ⚖ The practice's law requires the AI to say so in the greeting (EU/EEA, UAE): the dashboard warns
         # that a custom greeting without it gets the sentence added. Everywhere else it's said when asked.
         "ai_upfront": tp.tenant.ai_upfront(),
+        # The notice callers hear when the practice leaves its own empty; "" = the platform's is switched off (⚖).
+        "call_notice_default": tp.tenant.standard_call_notice(),
         "sms_enabled": settings.SMS_ENABLED,           # the dashboard hides SMS-only options when False
         "warm_transfer_available": bool(settings.LIVEKIT_SIP_OUTBOUND_TRUNK_ID),   # needs an outbound trunk
         "outbound_calls_available": bool(settings.LIVEKIT_SIP_OUTBOUND_TRUNK_ID),  # confirmation calls (2.5)

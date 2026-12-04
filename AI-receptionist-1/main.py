@@ -94,6 +94,10 @@ async def lifespan(app: FastAPI):
     from core import platform_settings
     await platform_settings.refresh(0)
     settings_refresher = asyncio.create_task(platform_settings.run_refresher(), name="platform-settings")
+    # Google's sign-in keys for the landing demo, fetched now: the first visitor after a deploy doesn't wait for them.
+    if settings.WEB_DEMO_ENABLED and settings.google_signin_client_id:
+        from core.auth import google_id
+        asyncio.create_task(google_id.prefetch_keys(), name="google-signin-keys")
     # Legal documents: first texts for any that don't exist yet (Platform → Legal documents edits them).
     try:
         from core.compliance import legal_docs

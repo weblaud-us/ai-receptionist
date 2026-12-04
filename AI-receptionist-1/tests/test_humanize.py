@@ -411,6 +411,22 @@ def test_stalls_are_counted_and_starvation_told_apart():
     assert (state.audio_stalls, state.audio_stall_max_ms, state.audio_stalls_starved) == (2, 4907, 1)
 
 
+def test_a_stall_keeps_the_innermost_frames_of_its_stack():
+    """The 0.3-0.5 s freezes on demo calls all ended in LiveKit's FFI: the frames above it say which call it was."""
+    state = SimpleNamespace(audio_stalls=0, audio_stall_max_ms=0, audio_stalls_starved=0, call_id="c3",
+                            audio_stall_details=[])
+    rec = _blocked(494, 0.4)
+    rec.stack = "\n".join([
+        'File "/opt/venv/lib/python3.12/site-packages/livekit/agents/voice/room_io/_output.py", line 120, in capture_frame',
+        'File "/opt/venv/lib/python3.12/site-packages/livekit/rtc/audio_source.py", line 160, in capture_frame',
+        'File "/opt/venv/lib/python3.12/site-packages/livekit/rtc/_ffi_client.py", line 295, in request',
+    ])
+    StallCounter(state, 250).emit(rec)
+    assert state.audio_stall_details[0]["stack"] == ["room_io/_output.py:120 capture_frame",
+                                                     "rtc/audio_source.py:160 capture_frame",
+                                                     "rtc/_ffi_client.py:295 request"]
+
+
 def test_the_counter_hears_livekits_logger_and_detaches(caplog):
     state = SimpleNamespace(audio_stalls=0, audio_stall_max_ms=0, audio_stalls_starved=0, call_id="c2")
     detach = attach_stall_counter(state, 250)

@@ -5,8 +5,9 @@ A cold TTS request can take ~2 s, so the greeting is synthesised once and kept a
 in memory per process, on disk (temp_audio/greetings/) across processes on one machine, and in
 Redis (Phase 3, Task 3.4) across every worker container, so a freshly deployed worker plays the
 cached greeting on its first call. The cache key covers text, provider, model and voice, so
-changing any of them re-renders. The first call after a change streams the greeting live and
-renders the cache for the next.
+changing any of them re-renders. The first call after a change plays the greeting from one synthesis
+request as it arrives and caches what was played (`tee`); it used to stream it sentence by sentence
+and render a second copy at the same time, which the caller heard as gaps.
 """
 
 from __future__ import annotations
@@ -17,11 +18,12 @@ import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Optional
+from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
 from livekit import rtc
 
 from core import redis as redis_store
+from core.demo_greeting import SHARED_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +81,7 @@ def _store(key: str, pcm: bytes, sample_rate: int, channels: int) -> None:
 
 
 def _shared_key(key: str) -> str:
-    return f"greeting:{key}"
+    return f"{SHARED_PREFIX}{key}"         # the API reads it too, for the landing demo (core/demo_greeting.py)
 
 
 async def load_shared(key: str) -> Optional[tuple[bytes, int, int]]:
@@ -128,6 +130,34 @@ async def frames(entry: tuple[bytes, int, int]) -> AsyncIterator[rtc.AudioFrame]
                 await asyncio.sleep(FRAME_MS / 1000 / PACE)
             yield rtc.AudioFrame(chunk[: n * channels * 2], sample_rate, channels, n)
             sent_ms += FRAME_MS
+
+
+async def tee(key: str, text: str, tts: Any, *, keep: Callable[[], bool] = lambda: True,
+              on_stored: Optional[Callable[[], Awaitable[None]]] = None) -> AsyncIterator[rtc.AudioFrame]:
+    """A greeting that isn't cached yet: ONE synthesis request (the whole greeting, so no gaps between its
+    sentences), played as it arrives and cached once it has played to the end. Not cached when the caller
+    interrupted it (the iteration stops early) or when `keep()` is False (the backup voice spoke it: it must not
+    be stored under the main voice's key)."""
+    parts: list[bytes] = []
+    sample_rate = channels = 0
+    async with tts.synthesize(text) as stream:
+        async for ev in stream:
+            frame = ev.frame
+            sample_rate, channels = frame.sample_rate, frame.num_channels
+            parts.append(bytes(frame.data))
+            yield frame
+    # Reached only when every frame was taken: the greeting played to the end.
+    if not (parts and sample_rate and keep()) or key in _memory:
+        return
+    try:
+        pcm = b"".join(parts)
+        _store(key, pcm, sample_rate, channels)
+        await _store_shared(key, pcm, sample_rate, channels)
+        logger.info("Greeting cached as it played (%s)", key)
+        if on_stored is not None:
+            await on_stored()
+    except Exception:
+        logger.warning("Greeting played but couldn't be cached", exc_info=True)
 
 
 async def render(key: str, text: str, tts: Any, *,

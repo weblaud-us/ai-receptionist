@@ -138,7 +138,8 @@ async def run_confirmation(ctx: JobContext, meta: Dict[str, Any]) -> None:
     await session.start(agent=ConfirmAgent(state, when), room=ctx.room,
                         room_options=room_io.RoomOptions(
                             participant_identity=PATIENT_IDENTITY, delete_room_on_close=True,
-                            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter("phone"))))
+                            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter("phone"))),
+                        record=False)
     amd_llm = lk_openai.LLM(model=AMD_LLM_MODEL, client=openai_client(), temperature=0)
     async with AMD(session, llm=amd_llm, stt=None, participant_identity=PATIENT_IDENTITY, ivr_detection=False,
                    suppress_compatibility_warning=True) as detector:

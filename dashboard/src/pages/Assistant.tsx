@@ -260,10 +260,12 @@ export default function Assistant() {
             <div className="space-y-2 rounded-lg border p-3">
               <p className="text-sm font-medium">Calls are transcribed, never recorded</p>
               <p className="text-xs text-muted-foreground">⚖ {region.callNote}</p>
-              <Field label="What callers are told" hint="Leave empty for the standard sentence.">
-                <Input maxLength={200} value={a.call_notice ?? ''} placeholder={dental
+              <Field label="What callers are told" hint={ctx.call_notice_default === ''
+                ? 'The standard sentence is off for now. Write your own and callers hear it in the greeting.'
+                : 'Leave empty for the standard sentence.'}>
+                <Input maxLength={200} value={a.call_notice ?? ''} placeholder={ctx.call_notice_default ?? (dental
                   ? 'Just so you know, this call is transcribed for the practice.'
-                  : 'This call is transcribed for the team.'}
+                  : 'This call is transcribed for the team.')}
                   onChange={(e) => setAgent({ call_notice: e.target.value })} />
               </Field>
               <Field label="Delete call transcripts after (days)" hint="The call itself (who, when, outcome, summary) is kept.">

@@ -69,9 +69,9 @@ DEMO_PRICES: Dict[str, Dict[str, tuple[int, str]]] = {
            "Emergency appointment": (9500, "from €95"), "Implant consultation": (9000, "€90"),
            "Invisalign consultation": (0, "free"), "Cosmetic consultation": (9000, "€90")},
 }
-# The demo practices try the stronger model first (owner, 2026-11-30); everyone else stays on VOICE_LLM_MODEL
-# until the two are compared on real test calls.
-DEMO_LLM_MODEL = "gpt-4.1"
+# The demo practices use the platform's voice model, like every practice: Claude Haiku 5.5 (owner, 2026-12-04; it
+# tried gpt-4.1 first from 2026-11-30, which took 0.6-2.8 s to its first word). "" = VOICE_LLM_MODEL.
+DEMO_LLM_MODEL = ""
 DEMO_NOTE = ("This is a live demo of an AI receptionist for dental practices, and the practice is fictional. "
              "Treat the caller as a patient, but if they ask what you are or how you work, say you're the demo "
              "of an AI receptionist that answers a practice's phone, books into its diary and takes messages.")

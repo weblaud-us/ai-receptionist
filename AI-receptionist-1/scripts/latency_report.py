@@ -3,6 +3,7 @@ Voice latency over the last N calls, against the Phase 1 targets (Roadmap Tasks 
 
     python -m scripts.latency_report              # last 20 calls
     python -m scripts.latency_report --calls 50 --channel phone
+    python -m scripts.latency_report --demo       # "Talk to Ava" calls, each with how it got going and its freezes
 
 Reads the per-turn rows the voice agent stores on each `calls` document. Run it after every
 change to the voice pipeline: the numbers, not a feeling, decide whether a change helped.
@@ -67,19 +68,53 @@ def report(calls: list[dict[str, Any]]) -> dict[str, Optional[float]]:
     return results
 
 
+TIMELINE = ("connected", "db", "profile", "session", "joined", "first_audio")
+
+
+def demo_timelines(calls: list[dict[str, Any]]) -> None:
+    """Each landing demo call: how it got going (ms from the job's arrival; agent/worker.py) and its audio freezes."""
+    print(f"  {'started (UTC)':<17}{'machine':<14}{'opening':<9}" + "".join(f"{k:>12}" for k in TIMELINE)
+          + f"{'freezes':>9}")
+    for c in calls:
+        tl = c.get("start_timeline_ms") or {}
+        started = c.get("started_at")
+        when = started.strftime("%m-%d %H:%M:%S") if hasattr(started, "strftime") else "?"
+        opening = "browser" if c.get("browser_greeting") else "agent"
+        stalls = c.get("audio_stalls") or 0
+        print(f"  {when:<17}{str(c.get('worker_host') or '?')[:13]:<14}{opening:<9}"
+              + "".join(f"{(str(tl[k]) + ' ms') if k in tl else '-':>12}" for k in TIMELINE)
+              + f"{stalls:>5}" + (f" max {c.get('audio_stall_max_ms')} ms" if stalls else ""))
+        for d in (c.get("audio_stall_details") or [])[:2]:
+            where = " > ".join(d.get("stack") or [d.get("at") or "?"])
+            print(f"      freeze {d.get('ms')} ms at {d.get('t_s')} s: {where}")
+    print()
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--calls", type=int, default=20)
     parser.add_argument("--channel", choices=["phone", "browser"])
+    parser.add_argument("--demo", action="store_true",
+                        help='"Talk to Ava" calls only, each with how it got going and its audio freezes')
     args = parser.parse_args()
     configure_logging("WARNING", "text")
     await connect_db(ensure_indexes=False)
     try:
+        from core import platform_settings
+        from core.demo_greeting import demo_tenants
+
+        await platform_settings.refresh(0)               # the demo practices may be set in the platform admin
         query: dict[str, Any] = {"status": "completed"}
         if args.channel:
             query["channel"] = args.channel
-        calls = await get_db().calls.find(query, {"turns": 1, "greeting_latency_s": 1, "outcome": 1}) \
-            .sort("started_at", -1).limit(args.calls).to_list(args.calls)
+        if args.demo:
+            query["tenant_id"] = {"$in": list(demo_tenants().values())}
+        fields = {"turns": 1, "greeting_latency_s": 1, "outcome": 1, "started_at": 1, "worker_host": 1,
+                  "browser_greeting": 1, "start_timeline_ms": 1, "audio_stalls": 1, "audio_stall_max_ms": 1,
+                  "audio_stall_details": 1}
+        calls = await get_db().calls.find(query, fields).sort("started_at", -1).limit(args.calls).to_list(args.calls)
+        if args.demo:
+            demo_timelines(calls)
         report(calls)
     finally:
         await disconnect_db()

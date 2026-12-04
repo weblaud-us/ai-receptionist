@@ -85,8 +85,9 @@ def test_prompt_is_honest_and_short():
     assert "You are an AI assistant" in STATIC_RULES and "Never say or suggest you're a person" in STATIC_RULES
     assert "sir" not in STATIC_RULES.lower().split()
     # The human-sounding rules made it longer, and the 2026-11-30 ones (one question per reply, check a misheard
-    # word) a little more; it's byte-identical on every call, so the provider caches it.
-    assert len(STATIC_RULES) <= 5700
+    # word) a little more, and the 2026-12-04 answer to "is this recorded?" (the greeting may no longer say it);
+    # it's byte-identical on every call, so the provider caches it.
+    assert len(STATIC_RULES) <= 5800
 
 
 def test_dynamic_tail():

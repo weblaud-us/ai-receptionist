@@ -2,7 +2,9 @@
 The receptionist Agent (Roadmap Tasks 1.5–1.7).
 
 - Greeting: played from the pre-rendered cache (agent/greeting.py), interruptible, added to the
-  chat context so the model knows it already greeted.
+  chat context so the model knows it already greeted. Not cached yet: one synthesis request, played as it
+  arrives and cached. The landing demo's browser may have played it already (instant opening): then it is
+  only noted in the conversation and the transcript.
 - Speech clean-up: tts_node strips symbols/URLs from the LLM stream before TTS.
 - Voice-only tools: end_call, transfer_to_human and switch_language need the LiveKit call itself. All
   business tools come from core.tools.registry via agent/tools.py.
@@ -31,6 +33,7 @@ from livekit.agents import Agent, ModelSettings, RunContext, StopResponse, funct
 from livekit.agents import llm as lk_llm
 
 from agent import greeting, language_spot
+from agent.persistence import note_said
 from agent import transfer as warm
 from agent.fillers import speaks_english
 from agent.keypad import Keypad, keypad_tool
@@ -40,8 +43,9 @@ from agent.speech import HesitationLimiter, clean_stream, honesty_counter, prono
 from agent.state import CallState
 from agent.tools import shared_tools
 from config import settings
-from core import languages
+from core import demo_greeting, languages
 from core.phone import mask_phone
+from core.services.web_demo import is_demo_tenant
 from core.tools.hotel import run_in_background
 
 logger = logging.getLogger(__name__)
@@ -178,6 +182,7 @@ class ReceptionistAgent(Agent):
         super().__init__(instructions=self._prompt(), tools=tools, **extra)
         self.resumed = resumed
         self.offer = offer            # handed over because the caller was heard speaking this language: ask first
+        self.browser_greeting = False # the landing demo's browser already played the greeting (agent/worker.py)
         self.history_task: Optional[asyncio.Future[Any]] = None   # caller lookup, started by the worker
         self._waited_for_history = resumed                        # a resumed call already has its history
         self._say_as = pronouncer(state.profile.tenant.agent.pronunciations)   # "say it like this"
@@ -203,6 +208,9 @@ class ReceptionistAgent(Agent):
                 "from where you were. Don't greet them again."))
             return
         text = self.state.profile.greeting_for(self.state.started_at)
+        if self.browser_greeting:
+            await self._note_greeting(text)
+            return
         tts = self.session.tts
         if tts is None:
             if isinstance(self.session.llm, lk_llm.RealtimeModel):  # speech-to-speech: model speaks it
@@ -213,11 +221,32 @@ class ReceptionistAgent(Agent):
         spoken = self._say_as(text)               # the practice's pronunciations, also in the cached audio
         key = greeting.cache_key(spoken, tts, spoken_voice(self.state.profile))
         cached = await greeting.aload(key) or await greeting.load_shared(key)
+        tenant_id = self.state.profile.business_id
+        demo = is_demo_tenant(tenant_id)
+
+        async def remember_for_demo() -> None:   # the landing page plays this greeting itself (core/demo_greeting.py)
+            if demo:
+                await demo_greeting.remember(tenant_id, key, text)
+
         if cached is not None:
             self.session.say(text, audio=greeting.frames(cached), allow_interruptions=True)
+            run_in_background(remember_for_demo())
         else:
-            self.session.say(text, allow_interruptions=True)
-            run_in_background(greeting.render(key, spoken, tts))  # cached for the next call
+            # Not cached yet (new words or a new voice): one request, played as it arrives, cached for the next
+            # call. Not cached if the backup voice spoke it.
+            fallbacks = self.state.fallbacks.get("tts", 0)
+            self.session.say(text, audio=greeting.tee(
+                key, spoken, tts, keep=lambda: self.state.fallbacks.get("tts", 0) == fallbacks,
+                on_stored=remember_for_demo), allow_interruptions=True)
+
+    async def _note_greeting(self, text: str) -> None:
+        """The visitor's browser played the greeting (the landing demo's instant opening): it goes into the
+        conversation, so the model knows it greeted, and into the transcript, but isn't spoken again."""
+        chat_ctx = self.chat_ctx.copy()
+        chat_ctx.add_message(role="assistant", content=text)
+        await self.update_chat_ctx(chat_ctx)
+        note_said(self.state, "assistant", text)
+        self.state.browser_greeting = True
 
     async def refresh_instructions(self) -> None:
         """Rebuild the prompt once caller history has loaded (only the tail changes)."""

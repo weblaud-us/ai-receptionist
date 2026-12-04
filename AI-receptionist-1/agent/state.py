@@ -48,6 +48,12 @@ class CallState:
     summary_prompt: Optional[str] = None      # replaces the receptionist's summary instructions
     # Landing-page live demo: the visitor's lead (web_demo_leads), from the server-signed token
     web_demo_lead_id: Optional[str] = None
+    # The landing demo's browser played the greeting itself (instant opening): the agent didn't speak it.
+    browser_greeting: bool = False
+    # How the call got going, in ms from the moment the job arrived (agent/worker.py): connected, db, profile,
+    # session, joined (the browser visitor), first_audio. On the call document; scripts/latency_report.py --demo.
+    job_started_monotonic: Optional[float] = None
+    start_timeline_ms: dict[str, int] = field(default_factory=dict)
     clinical_guard_hits: int = 0              # medicine/diagnosis talk replaced before it was spoken (speech.py)
     honesty_guard_hits: int = 0               # "I'm a real person"-style denials replaced before they were spoken
     fillers_used: list[str] = field(default_factory=list)       # "one moment…" lines already said (agent/fillers.py)
@@ -72,6 +78,12 @@ class CallState:
     # the language it heard and offered ("bn"), if any.
     spotter: Any = field(default=None, repr=False)
     language_spotted: str = ""
+
+    def mark(self, step: str) -> None:
+        """Note when `step` happened, once, in ms since the job arrived (or since this state was made)."""
+        if step not in self.start_timeline_ms:
+            origin = self.job_started_monotonic or self.started_monotonic
+            self.start_timeline_ms[step] = int((time.monotonic() - origin) * 1000)
 
     @property
     def tenant_id(self) -> str:

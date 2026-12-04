@@ -2,8 +2,11 @@
 Landing-page live demo ("Talk to it now") and the platform's Demo leads page.
 
 Public (the landing page; CORS_ORIGINS must list its origin):
-    GET   /public/web-demo/config      is the demo on, how long a call may last
-    POST  /public/web-demo/start       Google credential → lead upserted → LiveKit token for the demo practice
+    GET   /public/web-demo/config      is the demo on, how long a call may last, where to connect, and each
+                                       region's pre-rendered greeting (key, text, url) for the instant opening
+    GET   /public/web-demo/greeting/<key>.wav   that greeting's audio (core/demo_greeting.py)
+    POST  /public/web-demo/start       Google credential → lead upserted → LiveKit token for the demo practice,
+                                       and the agent sent in at once (explicit dispatch, before the browser joins)
     PATCH /public/web-demo/lead        Google credential + practice name (the after-call card)
 
 Platform admins:
@@ -20,16 +23,18 @@ import csv
 import io
 import logging
 import re
+import time
 import uuid
+from contextlib import contextmanager
 from datetime import timedelta
-from typing import Any, Dict, Literal, Optional
+from typing import Any, Dict, Iterator, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from config import settings
-from core import ratelimit
+from core import demo_greeting, ratelimit
 from core.auth import Principal, require_platform_admin
 from core.auth import google_id
 from core.repositories import Repos
@@ -61,7 +66,25 @@ def _available(region: str) -> bool:
 
 @public_web_demo_router.get("/config")
 async def demo_config():
-    return {"enabled": {r: _available(r) for r in wd.REGIONS}, "max_seconds": settings.WEB_DEMO_MAX_SECONDS}
+    """The landing page reads this once the visitor is signed in: it warms the connection to LiveKit and fetches the
+    greeting so Ava's opening plays the moment they tap."""
+    enabled = {r: _available(r) for r in wd.REGIONS}
+    greetings: Dict[str, Dict[str, str]] = {}
+    for region, tenant_id in demo_greeting.demo_tenants().items():
+        if enabled.get(region) and (g := await demo_greeting.current(tenant_id)):
+            greetings[region] = {**g, "url": f"/public/web-demo/greeting/{g['key']}.wav"}
+    return {"enabled": enabled, "max_seconds": settings.WEB_DEMO_MAX_SECONDS,
+            "livekit_url": settings.LIVEKIT_URL if livekit_configured() else "", "greetings": greetings}
+
+
+@public_web_demo_router.get("/greeting/{key}.wav")
+async def demo_greeting_audio(key: str):
+    """A demo practice's greeting, as the agent would say it (same words, same voice). The URL changes with the
+    words or the voice, so the browser may keep it."""
+    audio = await demo_greeting.wav(key)
+    if audio is None:
+        raise HTTPException(404, "No greeting")
+    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "public, max-age=86400, immutable"})
 
 
 class StartBody(BaseModel):
@@ -72,6 +95,26 @@ class StartBody(BaseModel):
     utm_source: str = Field(default="", max_length=80)
     utm_medium: str = Field(default="", max_length=80)
     utm_campaign: str = Field(default="", max_length=80)
+    # The greeting the browser played itself (its key from /config): the agent then doesn't say it again.
+    greeted: str = Field(default="", pattern=r"^([0-9a-f]{24})?$")
+
+
+class _Timings:
+    """Where /start's time goes, for the browser's dev tools (Server-Timing)."""
+
+    def __init__(self) -> None:
+        self.steps: list[tuple[str, float]] = []
+
+    @contextmanager
+    def __call__(self, name: str) -> Iterator[None]:
+        started = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.steps.append((name, (time.perf_counter() - started) * 1000))
+
+    def header(self) -> str:
+        return ", ".join(f"{name};dur={ms:.1f}" for name, ms in self.steps)
 
 
 async def _identity(credential: str) -> google_id.GoogleIdentity:
@@ -94,26 +137,42 @@ async def _within_limits(request: Request, sub: str) -> Optional[str]:
 
 
 @public_web_demo_router.post("/start")
-async def start_demo(body: StartBody, request: Request):
+async def start_demo(body: StartBody, request: Request, response: Response):
+    timings = _Timings()
     if not _available(body.region):
         raise HTTPException(503, "The live demo isn't available right now. Try the sample calls below.")
-    ident = await _identity(body.credential)
-    problem = await _within_limits(request, ident.sub)
+    with timings("verify"):
+        ident = await _identity(body.credential)
+    with timings("limits"):
+        problem = await _within_limits(request, ident.sub)
     if problem:
         raise HTTPException(429, problem)
-    tenant = await resolve_by_id(settings.web_demo_tenant(body.region))
+    with timings("practice"):
+        tenant = await resolve_by_id(settings.web_demo_tenant(body.region))
     if tenant is None:
         logger.error("Web demo practice for %s is missing (WEB_DEMO_TENANT_*)", body.region)
         raise HTTPException(503, "The live demo isn't available right now. Try the sample calls below.")
 
     db = get_db()
-    lead = await wd.upsert_lead(db, ident, region=body.region, page=body.page, referrer=body.referrer,
-                                utm={"source": body.utm_source, "medium": body.utm_medium,
-                                     "campaign": body.utm_campaign})
+    with timings("lead"):
+        lead = await wd.upsert_lead(db, ident, region=body.region, page=body.page, referrer=body.referrer,
+                                    utm={"source": body.utm_source, "medium": body.utm_medium,
+                                         "campaign": body.utm_campaign})
     room = f"demo-{uuid.uuid4().hex[:12]}"
-    token, _identity_ = mint_browser_token(tenant, room, {"web_demo_lead": lead["_id"]},
-                                           ttl_s=settings.WEB_DEMO_MAX_SECONDS + TOKEN_GRACE_S)
-    logger.info("Web demo started: lead %s, %s, room %s", lead["_id"], body.region, room)
+    token, identity = mint_browser_token(tenant, room, {"web_demo_lead": lead["_id"]},
+                                         ttl_s=settings.WEB_DEMO_MAX_SECONDS + TOKEN_GRACE_S, dispatch_on_join=False)
+    # Ava is sent in now, while the browser is still connecting: by the time the visitor arrives the call is set up.
+    try:
+        with timings("dispatch"):
+            await wd.dispatch_agent(room, {"kind": wd.DISPATCH_KIND, "tenant_id": tenant.id, "lead_id": lead["_id"],
+                                           "identity": identity, "greeted": body.greeted, "region": body.region})
+    except Exception:
+        logger.error("Web demo: couldn't send the agent into %s", room, exc_info=True)
+        raise HTTPException(503, "The live demo isn't available right now. Try the sample calls below.")
+    response.headers["Server-Timing"] = timings.header()
+    response.headers["Timing-Allow-Origin"] = "*"
+    logger.info("Web demo started: lead %s, %s, room %s%s", lead["_id"], body.region, room,
+                " (greeting played by the browser)" if body.greeted else "")
     return {"token": token, "url": settings.LIVEKIT_URL, "room": room,
             "max_seconds": settings.WEB_DEMO_MAX_SECONDS, "practice_name": tenant.name,
             "agent_name": tenant.agent.name, "first_name": (ident.name.split(" ")[0] if ident.name else ""),

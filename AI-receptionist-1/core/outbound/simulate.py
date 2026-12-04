@@ -236,7 +236,7 @@ async def livekit_runner(offer: Mapping[str, Any], variant_id: str, scenario: Sc
     tools: List[str] = []
     passed, reason = True, "Passed"
     async with session:
-        await session.start(SalesAgent(state, ctx))
+        await session.start(SalesAgent(state, ctx), record=False)
         opener = persona.opener(offer, ctx.variant, lead, campaign["mode"], callback=scenario.callback)
         await session.say(opener, add_to_chat_ctx=True).wait_for_playout()
         transcript.append({"role": "assistant", "text": opener})

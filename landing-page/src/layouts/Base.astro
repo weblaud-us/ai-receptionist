@@ -2,7 +2,7 @@
 import '../styles/global.css';
 import { PLANS } from '../data/plans';
 import { REGION, regionFromPath, type Regional } from '../data/regions';
-import { BRAND, LINKS } from '../data/site';
+import { BRAND, LINKS, WEB_DEMO } from '../data/site';
 
 interface Props {
   titles: Regional<string>;
@@ -73,6 +73,9 @@ const jsonLd = {
     {!noindex && !path && <link rel="alternate" hreflang="en-IE" href={`${site}/ie/`} />}
     {!noindex && !path && <link rel="alternate" hreflang="x-default" href={`${site}/`} />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {/* "Talk to Ava": open the connections the demo uses before the visitor taps (live-demo.ts). */}
+    {WEB_DEMO.enabled && <link rel="preconnect" href={WEB_DEMO.api} crossorigin="anonymous" />}
+    {WEB_DEMO.enabled && <link rel="preconnect" href="https://accounts.google.com" />}
     <link rel="sitemap" href="/sitemap-index.xml" />
 
     <meta property="og:type" content="website" />

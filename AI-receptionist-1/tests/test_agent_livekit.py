@@ -302,7 +302,8 @@ async def test_claude_answers_first_and_openai_takes_over(monkeypatch):
 
 
 async def test_a_business_on_openai_keeps_claude_as_its_backup(monkeypatch):
-    """The demo practices pick gpt-4.1: the backup must still be on the other provider."""
+    """A practice on OpenAI (the demo practices were, until 2026-12-04): the backup must still be on the other
+    provider."""
     from livekit.plugins import anthropic
     from livekit.plugins import openai as lk_openai
 
@@ -332,6 +333,26 @@ async def test_claude_requests_suit_the_5_5_models(monkeypatch):
     seen.clear()
     session_factory.llm_alone("claude-haiku-4-5", load_profile()).chat(chat_ctx=None)
     assert seen["extra_kwargs"] == {}                                # 4.5 rejects `effort`
+
+
+async def test_claude_thinking_can_be_turned_off_for_calls(monkeypatch):
+    """VOICE_LLM_THINKING=off: Haiku 5.5 answers without thinking first; models that always think are left alone
+    (a disabled thinking is a 400 there)."""
+    from livekit.plugins import anthropic
+
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-ant-test")
+    seen = {}
+    monkeypatch.setattr(anthropic.LLM, "chat", lambda self, **kw: seen.update(kw))
+    monkeypatch.setattr(settings, "VOICE_LLM_THINKING", "off")
+    session_factory.llm_alone("claude-haiku-5-5", load_profile()).chat(chat_ctx=None)
+    assert seen["extra_kwargs"] == {"output_config": {"effort": "low"}, "thinking": {"type": "disabled"}}
+    seen.clear()
+    session_factory.llm_alone("claude-opus-5-5", load_profile()).chat(chat_ctx=None)
+    assert "thinking" not in seen["extra_kwargs"]
+    seen.clear()
+    monkeypatch.setattr(settings, "VOICE_LLM_THINKING", "model_default")      # read per request
+    session_factory.llm_alone("claude-haiku-5-5", load_profile()).chat(chat_ctx=None)
+    assert "thinking" not in seen["extra_kwargs"]
 
 
 async def test_stt_falls_back_to_openai_when_deepgram_fails(monkeypatch):

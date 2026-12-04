@@ -233,6 +233,43 @@ async def check_livekit_number() -> Result:
     return "WARN", "dispatch rule not created yet: run uv run python -m scripts.setup_telephony"
 
 
+def check_worker_names() -> Result:
+    """The server registers as receptionist / sales-caller, the laptop as *-dev (core/worker_identity.py)."""
+    from core import worker_identity
+
+    for name in (settings.LIVEKIT_AGENT_NAME, settings.SALES_AGENT_NAME):
+        problem = worker_identity.name_problem(name, settings.APP_ENV)
+        if problem:
+            return ("FAIL" if problem[0] == "error" else "WARN"), problem[1]
+    return "OK", (f"receptionist '{settings.LIVEKIT_AGENT_NAME}', sales '{settings.SALES_AGENT_NAME}' on "
+                  f"{worker_identity.worker_host()}")
+
+
+async def check_phone_routing() -> Result:
+    """Do LiveKit's phone dispatch rules send calls to the name this worker registers under?"""
+    for name in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"):
+        if (m := _missing(name)):
+            return m[0], f"{name} {m[1]}"
+    from livekit import api
+    from livekit.protocol import sip
+
+    try:
+        async with api.LiveKitAPI(settings.LIVEKIT_URL, settings.LIVEKIT_API_KEY, settings.LIVEKIT_API_SECRET) as lk:
+            rules = (await lk.sip.list_dispatch_rule(sip.ListSIPDispatchRuleRequest())).items
+    except Exception as e:
+        return "FAIL", f"{type(e).__name__} while listing dispatch rules"
+    targets = sorted({a.agent_name for r in rules if r.HasField("room_config") for a in r.room_config.agents})
+    if not targets:
+        return "OK", "no phone dispatch rule names an agent yet"
+    if settings.LIVEKIT_AGENT_NAME in targets:
+        return "OK", f"phone calls go to '{settings.LIVEKIT_AGENT_NAME}', this worker's name"
+    if settings.is_development:
+        return "OK", (f"phone calls go to {targets}; this machine registers as '{settings.LIVEKIT_AGENT_NAME}', "
+                      "so it never takes them")
+    return "FAIL", (f"phone calls go to {targets} but this worker registers as '{settings.LIVEKIT_AGENT_NAME}': "
+                    "nobody answers them. Fix LIVEKIT_AGENT_NAME (or SERVER_AGENT_NAME on the dev server)")
+
+
 def check_softphone() -> Result:
     bad = [n for n in ("SOFTPHONE_SIP_USERNAME", "SOFTPHONE_SIP_PASSWORD") if _missing(n)]
     if bad:
@@ -401,6 +438,8 @@ async def main() -> None:
             ("Voice", check_voice_choice),
             ("Turn-taking", check_turn_taking),
             ("LiveKit", check_livekit()),
+            ("Worker name", check_worker_names),
+            ("Phone route", check_phone_routing()),
         ]
         if settings.telephony_provider == "softphone":
             checks.append(("Softphone", check_softphone))

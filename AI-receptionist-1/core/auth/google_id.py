@@ -12,6 +12,7 @@ Returns the few claims we keep. Raises GoogleTokenError with a short reason othe
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
@@ -24,6 +25,7 @@ GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
 LEEWAY_S = 30                     # clock skew between Google and us
 
 _jwks: Optional[jwt.PyJWKClient] = None
+logger = logging.getLogger(__name__)
 
 
 class GoogleTokenError(ValueError):
@@ -57,6 +59,15 @@ def _decode(token: str, audience: str) -> Dict[str, Any]:
         raise GoogleTokenError("Couldn't check the Google sign-in right now. Please try again.")
     except jwt.InvalidTokenError:
         raise GoogleTokenError("That Google sign-in isn't valid.")
+
+
+async def prefetch_keys() -> None:
+    """Fetch and cache Google's signing keys (API start-up), so the first sign-in doesn't wait for them."""
+    try:
+        await asyncio.to_thread(lambda: _client().get_jwk_set())
+    except Exception:
+        logger.warning("Google's sign-in keys not fetched at start-up; the first sign-in will fetch them",
+                       exc_info=True)
 
 
 async def verify(credential: str) -> GoogleIdentity:

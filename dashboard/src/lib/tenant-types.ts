@@ -178,6 +178,8 @@ export interface TenantContext {
   greeting: string
   /** The practice's law requires the greeting to say it's an AI (EU/EEA, UAE); elsewhere it's said when asked. */
   ai_upfront?: boolean
+  /** The notice callers hear when the practice leaves its own empty; "" = the platform's standard notice is off. */
+  call_notice_default?: string
   billing?: BillingBrief
   /** False: the platform sends no SMS, so text-only options are hidden. */
   sms_enabled?: boolean

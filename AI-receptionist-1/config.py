@@ -189,10 +189,17 @@ class Settings(BaseSettings):
 
     # ── Voice agent (LiveKit worker, Roadmap Phase 1) ─────
     LIVEKIT_AGENT_NAME:         str = Field(default="receptionist")  # SIP dispatch rule + call links use it
-    LIVEKIT_NUM_IDLE_PROCESSES: int = Field(default=1)    # warm spare processes; 2+ in production
+    # This machine's name on call records (core/worker_identity.py); empty = the hostname. The server's compose
+    # sets it, so every call says which machine took it.
+    WORKER_HOST:                str = Field(default="")
+    LIVEKIT_NUM_IDLE_PROCESSES: int = Field(default=1)    # warm spare processes; 2+ on servers (compose pins it)
+    SALES_NUM_IDLE_PROCESSES:   int = Field(default=1)    # the sales worker's own (its calls are placed ahead)
     # How long a job process may take to start (load the VAD, import the agent). LiveKit's own 10 s is too
     # tight on a busy dev machine: processes are killed mid-start in a loop and no call is ever taken.
     LIVEKIT_INITIALIZE_PROCESS_TIMEOUT: float = Field(default=30.0, ge=5, le=120)
+    # Shared module (agent/preload.py): our code and libraries imported once in LiveKit's forkserver, so every
+    # call process shares them instead of loading its own copy (Linux only). false = each call imports them.
+    LIVEKIT_SHARED_PRELOAD: bool = Field(default=True)
     LIVEKIT_SIP_OUTBOUND_TRUNK_ID: str = Field(default="")  # ST_… from `lk sip outbound create` (Phase 4)
     # Capacity and deploys (Phase 3, Task 3.6)
     LIVEKIT_DRAIN_TIMEOUT:       int   = Field(default=900)   # s a stopping worker waits for live calls to finish
@@ -209,6 +216,11 @@ class Settings(BaseSettings):
     # Seconds the first LLM may stay silent before the fallback starts alongside it (agent/llm_race.py);
     # the first to answer speaks. 0 = only switch once the first has failed or timed out (6 s).
     VOICE_LLM_HEDGE_AFTER_S:    float = Field(default=1.5, ge=0, le=6)
+    # Claude's own thinking before it answers a caller (2026-12-04). Claude Haiku 5.5 thinks by default (adaptive, at
+    # our low effort); on a phone line that thinking is silence. off = no thinking on calls, for the Claude models
+    # that allow it (Opus 5.5, Sonnet 5.5, Fable and Mythos always think, so they keep their default). Kept only if
+    # scripts/llm_benchmark.py and tests/evals show it answers as well and sooner (owner, 2026-12-04).
+    VOICE_LLM_THINKING:         Literal["model_default", "off"] = Field(default="model_default")
     VOICE_STT_FALLBACK:         bool  = Field(default=True)  # OpenAI speech-to-text behind Deepgram
     VOICE_STT_PROVIDER:         Literal["deepgram", "openai"] = Field(default="deepgram")
     # English speech-to-text. flux-general-en = Deepgram Flux (all English accents; it also decides when the
@@ -336,10 +348,18 @@ class Settings(BaseSettings):
     # practice in the browser. Each visitor becomes a lead in the platform dashboard (Demo leads).
     # Off until the demo practices exist: uv run python -m scripts.seed_web_demo
     WEB_DEMO_ENABLED:           bool = Field(default=False)
+    # ⚖ The standard transcription notice in every practice's greeting ("Just so you know, this call is transcribed for
+    # the practice."). Callers are told so for AU two-party consent states and UK GDPR transparency. The owner wants it
+    # gone (2026-12-04): switch off in the platform admin's legal settings only after checking with counsel. A
+    # practice's own notice (agent.call_notice) is still spoken; the landing demo never says it (its page does).
+    CALL_NOTICE_IN_GREETING:    bool = Field(default=True)
     WEB_DEMO_TENANT_AU:         str  = Field(default="")   # tenant id of the fictional AU demo practice
     WEB_DEMO_TENANT_GB:         str  = Field(default="")   # tenant id of the fictional UK demo practice
     WEB_DEMO_TENANT_IE:         str  = Field(default="")   # tenant id of the fictional Irish demo practice
     WEB_DEMO_MAX_SECONDS:       int  = Field(default=180, ge=30, le=900)  # each demo call ends after this
+    # The demo's agent is sent in before the visitor's browser has joined (agent/worker.py): this long without them
+    # (they closed the page, their connection failed) and the room is closed.
+    WEB_DEMO_JOIN_TIMEOUT_S:    int  = Field(default=20, ge=5, le=120)
     WEB_DEMO_PER_ACCOUNT_DAY:   int  = Field(default=5)    # demos one Google account can start per day
     WEB_DEMO_PER_IP_HOUR:       int  = Field(default=10)
     WEB_DEMO_MAX_PER_DAY:       int  = Field(default=300)  # all visitors together (cost ceiling)

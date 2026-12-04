@@ -37,6 +37,18 @@ def credential(sub="g-123", email="dr.lee@smiles.com.au", name="Jo Lee", aud=CLI
 
 
 @pytest.fixture(autouse=True)
+def dispatched(monkeypatch):
+    """/start sends the agent in itself (an explicit dispatch): record it instead of calling LiveKit."""
+    sent: list = []
+
+    async def fake_dispatch(room, metadata):
+        sent.append((room, metadata))
+
+    monkeypatch.setattr(wd, "dispatch_agent", fake_dispatch)
+    return sent
+
+
+@pytest.fixture(autouse=True)
 def _google(monkeypatch):
     monkeypatch.setattr(settings, "GOOGLE_SIGNIN_CLIENT_ID", CLIENT_ID)
     monkeypatch.setattr(google_id, "_jwks", _FakeJwks())
@@ -86,7 +98,7 @@ async def test_no_client_id_means_sign_in_is_off(monkeypatch):
 
 # ── Public endpoints ────────────────────────────────────────────────────────
 
-async def test_start_creates_the_lead_and_a_token_for_the_demo_practice(demo, client, db):
+async def test_start_creates_the_lead_and_a_token_for_the_demo_practice(demo, client, db, dispatched):
     r = _start(client, utm_source="google", utm_campaign="au-dental", page="/")
     assert r.status_code == 200, r.text
     body = r.json()
@@ -100,7 +112,26 @@ async def test_start_creates_the_lead_and_a_token_for_the_demo_practice(demo, cl
     claims = api.TokenVerifier(settings.LIVEKIT_API_KEY, settings.LIVEKIT_API_SECRET).verify(body["token"])
     assert claims.attributes == {"tenant_id": "ten_demo_au", "web_demo_lead": lead["_id"]}
     assert claims.video.room == body["room"] and claims.video.can_publish_data is False
-    assert [a.agent_name for a in claims.room_config.agents] == [settings.LIVEKIT_AGENT_NAME]
+    # The agent is sent in by /start (before the browser joins), never also on join: that would be two agents.
+    assert not claims.room_config or not claims.room_config.agents
+    assert dispatched == [(body["room"], {"kind": wd.DISPATCH_KIND, "tenant_id": "ten_demo_au", "lead_id": lead["_id"],
+                                          "identity": claims.identity, "greeted": "", "region": "au"})]
+    assert "dispatch;dur=" in r.headers["server-timing"]
+
+
+async def test_start_passes_on_the_greeting_the_browser_played(demo, client, dispatched):
+    r = _start(client, greeted="a" * 24)
+    assert r.status_code == 200, r.text
+    assert dispatched[-1][1]["greeted"] == "a" * 24
+    assert _start(client, greeted="not-a-key").status_code == 422
+
+
+async def test_a_dispatch_that_fails_is_503(demo, client, monkeypatch):
+    async def broken(room, metadata):
+        raise RuntimeError("LiveKit down")
+
+    monkeypatch.setattr(wd, "dispatch_agent", broken)
+    assert _start(client).status_code == 503
 
 
 async def test_a_second_demo_is_the_same_lead_with_first_touch_kept(demo, client, db):

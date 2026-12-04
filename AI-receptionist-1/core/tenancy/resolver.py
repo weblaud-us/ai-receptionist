@@ -77,16 +77,19 @@ def invalidate(tenant_id: Optional[str] = None) -> None:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return                                  # sync caller (script): others catch up via the TTL
-    task = loop.create_task(_bump_generation())
+    task = loop.create_task(_bump_generation(tenant_id))
     _pending.add(task)
     task.add_done_callback(_pending.discard)
 
 
-async def _bump_generation() -> None:
+async def _bump_generation(tenant_id: Optional[str] = None) -> None:
     global _generation
     r = redis_store.get_redis()
     if r is None:
         return
+    from core import demo_greeting
+
+    await demo_greeting.forget(tenant_id)     # a demo practice changed: its pre-rendered greeting may be stale
     try:
         value = await asyncio.wait_for(r.incr(GENERATION_KEY), GENERATION_TIMEOUT_S * 3)
         _generation = (_now(), str(value))      # our own bump: nothing more to clear here

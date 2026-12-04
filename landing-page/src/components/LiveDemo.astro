@@ -2,8 +2,9 @@
 /**
  * "Talk to Ava": the live tap-to-talk demo, in the hero's right column.
  *
- * The visitor signs in with Google (that is the lead: it lands in the platform dashboard's Demo leads),
- * taps the orb and talks to the receptionist of a fictional demo practice in the browser. During the
+ * The visitor signs in with Google (One Tap: automatic for a returning visitor; that is the lead: it lands in the
+ * platform dashboard's Demo leads), taps the orb, hears Ava's opening at once (played by the browser while the call
+ * connects) and talks to the receptionist of a fictional demo practice in the browser. During the
  * call the panel shows live captions for both sides and what Ava is doing (checking the diary, booking,
  * flagging an emergency), streamed by the agent (AI-receptionist-1/agent/activity.py). The "Try saying"
  * chips put a line to say under the orb. Afterwards: the signup button and an optional practice name.
@@ -61,7 +62,7 @@ const roles = [
           <span class="live-orb-label" data-ld-label>Sign in to talk</span>
         </button>
         <p id="live-status" class="min-h-[1.5em] text-[0.9375rem] text-[var(--fg-2)]" role="status" aria-live="polite" data-ld-status>
-          Sign in with Google, then tap to talk. Your microphone only opens when the call starts.
+          Continue with Google and Ava answers straight away. Your microphone only opens when the call starts.
         </p>
         <p class="live-cue" data-ld-cue hidden aria-live="polite"></p>
         <div data-ld-signin class="live-signin min-h-[44px]"></div>

@@ -32,17 +32,21 @@ from livekit.agents import NOT_GIVEN, AgentSession, inference
 from livekit.agents import llm as lk_llm
 from livekit.agents import stt as lk_stt
 from livekit.agents import tts as lk_tts
-from livekit.plugins import cartesia, deepgram, elevenlabs, speechify
+from livekit.plugins import cartesia, deepgram, elevenlabs
 from livekit.plugins.speechify import tts as speechify_tts
 from livekit.plugins import openai as lk_openai
 
 from agent import voice_health
 from agent.llm_race import HedgedFallbackAdapter
+from agent.speechify_stream import PipelinedSpeechifyTTS
 from core.languages import is_english
 from agent.profile import VoiceProfile
 from agent.state import CallState
 from config import settings
 from core.voices import is_flux_tts, voice_for
+# How a call asks Claude for a reply (shared with scripts/llm_benchmark.py).
+from core.voice_llm import (CLAUDE_ALWAYS_THINKS, CLAUDE_MAX_TOKENS, CLAUDE_NO_EFFORT,  # noqa: F401
+                            CLAUDE_VOICE_EFFORT, THINKING_OFF, thinking_off_for)
 
 logger = logging.getLogger(__name__)
 
@@ -217,7 +221,8 @@ def speechify_speaks(language: str) -> bool:
 
 
 def _speechify(p: VoiceProfile, language: str) -> Any:
-    return speechify.TTS(model=settings.SPEECHIFY_MODEL,  # type: ignore[arg-type]
+    # The next sentence's request starts while the current one plays: no gaps mid-reply (agent/speechify_stream.py).
+    return PipelinedSpeechifyTTS(model=settings.SPEECHIFY_MODEL,  # type: ignore[arg-type]
                          voice_id=_own_voice(p, "speechify") or speechify_tts.DEFAULT_VOICE_ID,
                          language=language, api_key=settings.SPEECHIFY_API_KEY,
                          text_normalization=settings.SPEECHIFY_TEXT_NORMALIZATION)
@@ -380,13 +385,6 @@ def is_claude(model: str) -> bool:
     return model.strip().lower().startswith("claude")
 
 
-# Effort for Claude on a call: a receptionist's turns are short, and every second of thinking is silence
-# the caller hears. Older models take no `effort` (the API rejects it), so it is only sent from 4.6 on.
-CLAUDE_VOICE_EFFORT = "low"
-CLAUDE_NO_EFFORT = ("claude-3", "claude-haiku-4", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-opus-4-0",
-                    "claude-opus-4-1")
-CLAUDE_MAX_TOKENS = 2048          # thinking counts towards it: room for a short think and a spoken reply
-
 _anthropic_client: Any = None
 _anthropic_loop: Optional[asyncio.AbstractEventLoop] = None
 
@@ -415,7 +413,7 @@ def _claude_llm(model: str) -> Optional[Any]:
     # Claude 4.6 and later reject a reply that ends on an assistant message (prefill) with a 400. The plugin
     # only knows the 4.6 names, so it would send one after e.g. a greeting said with session.say().
     if not anthropic_llm._model_disables_prefill(model):
-        anthropic_llm._NO_PREFILL_PATTERNS = (*anthropic_llm._NO_PREFILL_PATTERNS, model)
+        anthropic_llm._NO_PREFILL_PATTERNS = (*anthropic_llm._NO_PREFILL_PATTERNS, model)  # type: ignore[assignment]
 
     send_effort = not model.startswith(CLAUDE_NO_EFFORT)
 
@@ -424,6 +422,8 @@ def _claude_llm(model: str) -> Optional[Any]:
             extra = dict(extra_kwargs) if isinstance(extra_kwargs, dict) else {}
             if send_effort:
                 extra.setdefault("output_config", {"effort": CLAUDE_VOICE_EFFORT})
+            if thinking_off_for(model):
+                extra.setdefault("thinking", THINKING_OFF)
             return super().chat(extra_kwargs=extra, **kwargs)
 
     # No temperature: Claude Haiku 5.5 and later reject any value but the default (400).
@@ -551,8 +551,10 @@ def turn_detection(language: Optional[str] = None) -> Any:
     if uses_flux(language):
         return "stt"
     # Explicit version: left unset, `start` on our own hosts silently uses the smaller local model.
+    # No local fallback (2026-12-04): it needs LiveKit's ~244 MB local turn model in memory on every worker for a
+    # rare failure. If the cloud turn service fails mid-call, turns end on the endpointing delay instead.
     return inference.TurnDetector(
-        version=turn_detector_version(), local_fallback=True,  # type: ignore[arg-type]
+        version=turn_detector_version(), local_fallback=False,  # type: ignore[arg-type]
         api_key=settings.LIVEKIT_API_KEY, api_secret=settings.LIVEKIT_API_SECRET)
 
 

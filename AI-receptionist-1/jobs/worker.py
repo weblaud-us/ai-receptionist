@@ -151,9 +151,11 @@ async def whatsapp_inbound(ctx: Dict[str, Any], payload: Dict[str, Any]) -> None
 @job("sales_dialer_tick")
 async def sales_dialer_tick(ctx: Dict[str, Any]) -> Dict[str, int]:
     # Not retried: the next tick is 20 s away, and a retry could dial the same slot twice.
-    from core.outbound import dialer
+    from core.outbound import activity, dialer
     from database.mongodb import get_db
 
+    if not await activity.should_run(get_db(), "dialer"):      # nothing to do: no campaign, call or test
+        return {"idle": 1}
     stats = await dialer.tick(get_db())
     if stats.get("dialed") or stats.get("reaped") or stats.get("completed"):
         logger.info("Sales dialer: %s", stats)
@@ -163,11 +165,11 @@ async def sales_dialer_tick(ctx: Dict[str, Any]) -> Dict[str, int]:
 @job("sales_research_tick")
 async def sales_research_tick(ctx: Dict[str, Any]) -> Dict[str, int]:
     # Pre-call research on leads marked pending; the dialer never waits for it.
-    from core.outbound import research
+    from core.outbound import activity, followup, research
     from database.mongodb import get_db
 
-    from core.outbound import followup
-
+    if not await activity.should_run(get_db(), "research"):      # nothing to do: no campaign, call or test
+        return {"idle": 1}
     stats = await research.tick(get_db())
     stats.update({f"email_{k}": v for k, v in (await followup.retry_outbox(get_db())).items()})
     if any(stats.values()):
@@ -178,9 +180,11 @@ async def sales_research_tick(ctx: Dict[str, Any]) -> Dict[str, int]:
 @job("sales_safety_tick")
 async def sales_safety_tick(ctx: Dict[str, Any]) -> Dict[str, int]:
     # Simulated test calls (needs livekit-agents), auto-pause guardrails and caller ID health.
-    from core.outbound import safety
+    from core.outbound import activity, safety
     from database.mongodb import get_db
 
+    if not await activity.should_run(get_db(), "safety"):      # nothing to do: no campaign, call or test
+        return {"idle": 1}
     stats = await safety.tick(get_db())
     if any(stats.values()):
         logger.info("Sales safety: %s", stats)
@@ -190,9 +194,11 @@ async def sales_safety_tick(ctx: Dict[str, Any]) -> Dict[str, int]:
 @job("sales_learning_tick")
 async def sales_learning_tick(ctx: Dict[str, Any]) -> Dict[str, int]:
     # The agent that learns from its calls (SALES_LEARNING_PLAN.md): coach reviews, playbook tests.
-    from core.outbound import learning
+    from core.outbound import activity, learning
     from database.mongodb import get_db
 
+    if not await activity.should_run(get_db(), "learning"):      # nothing to do: no campaign, call or test
+        return {"idle": 1}
     stats = await learning.tick(get_db())
     if any(stats.values()):
         logger.info("Sales learning: %s", stats)

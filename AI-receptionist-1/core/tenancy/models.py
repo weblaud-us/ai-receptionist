@@ -762,13 +762,21 @@ class TenantConfig(BaseModel):
 
         return upfront_required(self.country)
 
-    def greeting_text(self, local_now: Optional[datetime] = None) -> str:
+    def standard_call_notice(self) -> str:
+        """The platform's notice for this business, or "" when CALL_NOTICE_IN_GREETING is off (⚖ legal switch)."""
+        if not settings.CALL_NOTICE_IN_GREETING:
+            return ""
+        return DENTAL_CALL_NOTICE if self.vertical == "dental" else DEFAULT_CALL_NOTICE
+
+    def greeting_text(self, local_now: Optional[datetime] = None, *, notice: bool = True) -> str:
         """The first thing a caller hears, ≤ ~4 s. It doesn't say it's an AI (owner's decision,
         2026-11-29: callers stop listening): the agent says so whenever asked and never claims to be a
         person. ⚖ Where the law requires it up front (`ai_upfront`), the disclosure sentence is added,
         also to an owner's custom greeting. Dental practices without a custom greeting get one for the
         moment of the call (`local_now`, business-local): lunch break, closed, or reception busy (overflow).
-        The transcription notice comes before the caller says anything."""
+        The transcription notice comes before the caller says anything: the practice's own (agent.call_notice), else
+        the platform's standard one while CALL_NOTICE_IN_GREETING is on. `notice=False`: none at all (the landing
+        demo, whose page tells visitors before the call)."""
         custom = self.agent.greeting.strip()
         state = self.greeting_state(local_now) if (self.vertical == "dental" and not custom) else None
         upfront = self.ai_upfront()
@@ -791,11 +799,12 @@ class TenantConfig(BaseModel):
             else:
                 text = add_disclosure(text, self.disclosure_sentence())
         lowered = text.lower()
-        if self.call_notice_required() and "transcri" not in lowered and "record" not in lowered:
-            notice = self.agent.call_notice or (DENTAL_CALL_NOTICE if self.vertical == "dental" else DEFAULT_CALL_NOTICE)
+        spoken_notice = (self.agent.call_notice or self.standard_call_notice()) if notice else ""
+        if (spoken_notice and self.call_notice_required() and "transcri" not in lowered
+                and "record" not in lowered):
             # After the opening ("Thanks for calling X, this is Ava."), before the caller says anything. A
             # greeting that opens with its question gets the notice first.
-            text = add_disclosure(text, notice) if "?" in text else f"{text} {notice}"
+            text = add_disclosure(text, spoken_notice) if "?" in text else f"{text} {spoken_notice}"
         if "?" not in text:
             text += " How can I help?"
         return text
