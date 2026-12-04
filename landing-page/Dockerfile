@@ -16,7 +16,8 @@ WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY landing-page/package.json landing-page/
-RUN npm ci -w landing-page --include-workspace-root
+# npm's download cache is a build cache mount: a package-lock.json change fetches only what changed.
+RUN --mount=type=cache,target=/root/.npm npm ci -w landing-page --include-workspace-root
 COPY landing-page landing-page
 ARG VITE_SITE_URL
 ARG VITE_DASHBOARD_SIGNUP_URL

@@ -193,16 +193,46 @@ Atlas → Network Access.
 **3. Start.**
 
 ```bash
-./deploy/dev-server.sh                 # git pull, build, start, status (first build ~10 min)
+./deploy/dev-server.sh                 # git pull, rebuild what changed, start, status (first build ~10 min)
+./deploy/dev-server.sh up --all        # the same, rebuilding every image
 ./deploy/dev-server.sh logs api        # follow one service; no name = all
 ./deploy/dev-server.sh ps | restart worker | down
 ./deploy/dev-server.sh up --profile dialer                        # plus the outbound sales dialer
 ./deploy/dev-server.sh exec api python -m scripts.seed_web_demo   # demo practices for the landing page
 ```
 
-To update, push to `main` and run `./deploy/dev-server.sh` on the server again. Frontend
-`VITE_*` values are baked in at build time, so a change in `deploy/dev-server.env` needs that
-rebuild too.
+To update, push to `main` and run `./deploy/dev-server.sh` on the server again. It rebuilds only the
+images whose files changed since the last deploy, one at a time, after any live call has ended (up to
+10 minutes), so a deploy doesn't make a call stutter; then it renders the greetings
+(`scripts/warm_greetings.py`). Frontend `VITE_*` values are baked in at build time, so after a change
+in `deploy/dev-server.env` run `./deploy/dev-server.sh up --all`.
+
+**CPUs and memory (the 8-CPU / 23 GB server).** The voice workers get CPUs 4-7 to themselves and
+everything else shares 0-3 (`VOICE_CPUSET` / `OTHER_CPUSET`; on a 4-CPU host set `2,3` and `0,1`). The
+worker tells LiveKit it has only its own CPUs, so it reports itself full when those are busy. Every
+service but the voice worker has a memory cap. Other projects' containers on the same host still use
+every CPU: `./deploy/dev-server.sh pin-others` keeps them on 0-3 too (run it again after they redeploy). Measure before changing any limit:
+
+```bash
+./deploy/diag.sh                       # read-only: host CPU and steal, memory, every container, each
+                                       # voice-worker process (RSS / PSS), live calls, audio freezes
+./deploy/dev-server.sh exec api python -m scripts.latency_report --demo   # each demo call's start timeline
+```
+
+Run `diag.sh` once while idle and once during a "Talk to Ava" call. A small swap file is a cheap safety
+net (`sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon
+/swapfile`, add it to `/etc/fstab`, and `sudo sysctl vm.swappiness=10`).
+
+**Database.** `./deploy/move-db.sh` moves the database to another cluster (it asks for the new
+connection string, stops the backend for a few minutes, copies and checks every collection, then
+switches `MONGODB_URI`). Only LaudLine's database moves; the old cluster also holds other projects'
+databases, so never delete it. The free Atlas tier keeps no backups: `./deploy/backup-db.sh install` adds a
+nightly `mongodump` (7 kept in `/var/backups/laudline`; copy one off the server every week), and
+`./deploy/backup-db.sh restore <file>` puts one back.
+
+**Worker names.** This compose file pins the server's LiveKit names (`receptionist`, `sales-caller`; the
+phone dispatch rule and the dialer ask for them), so an `.env` copied from a laptop can't rename them.
+Keep the laptop's `-dev` names in its own `.env`: a worker refuses to start on the server under one.
 
 **4. Point the providers at it.** LiveKit, Twilio, Meta and Google OAuth callbacks use
 `https://<API_DOMAIN>/…`, the same paths as in [docs/TELEPHONY_TESTING.md](../docs/TELEPHONY_TESTING.md).
@@ -225,11 +255,11 @@ To switch it on:
 4. `deploy/dev-server.env`: `VITE_WEB_DEMO=true`, `VITE_GOOGLE_CLIENT_ID=<same client ID>`, and
    `LIVEKIT_WSS_URL=wss://<your-project>.livekit.cloud` (not the `YOUR-PROJECT` placeholder).
 5. Rebuild and restart: `./deploy/dev-server.sh`.
-6. Check: open the site, sign in, tap the orb. `./deploy/dev-server.sh logs worker` should show
-   `Call demo-… started for ten_demo_au` and a `Voice order:` line. If the page says the receptionist
-   didn't pick up, no worker took the job: make sure exactly one worker is registered as
-   `receptionist` on this LiveKit project (a laptop running `start.bat` against the same project can
-   take demo jobs and fail them).
+6. Check: open the site, sign in, tap the orb. Ava's opening plays at once (the browser plays the
+   greeting `scripts/warm_greetings.py` rendered; the browser console shows each step as `[talk] …`),
+   and `./deploy/dev-server.sh logs worker` shows `Call demo-… started for ten_demo_au`. If the page says
+   the receptionist didn't pick up, no worker took the job: the server's worker must be the only one
+   registered as `receptionist` (laptops use `receptionist-dev`).
 
 **Host already has a reverse proxy on 80/443** (e.g. another project's nginx container)? Don't
 start our Caddy; fill in the `EDGE_*` block in `deploy/dev-server.env`: the proxy's Docker network

@@ -20,6 +20,7 @@
 
 x-backend: &backend
   build: { context: ./AI-receptionist-1, target: dev }
+  image: receptionist-backend:dev     # one image for api, worker, sales-worker, jobs and tests (not four copies)
   env_file: ./AI-receptionist-1/.env
   environment:
     APP_ENV: development
@@ -28,6 +29,7 @@ x-backend: &backend
     CORS_ORIGINS: http://localhost:5173,http://localhost:5174,http://localhost:4321   # 4321: landing page live demo
     DASHBOARD_URL: http://localhost:5173
     COOKIE_SECURE: "false"
+    WORKER_HOST: laptop-docker   # on call records; keep LIVEKIT_AGENT_NAME / SALES_AGENT_NAME *-dev in .env
   volumes:
     - ./AI-receptionist-1:/app
   depends_on:
@@ -150,6 +152,7 @@ services:
   # Lint, type check and the full test suite on Linux:  make test
   tests:
     build: { context: ./AI-receptionist-1, target: dev }
+    image: receptionist-backend:dev
     command: sh -c "ruff check . && mypy && pytest"
     environment:
       APP_ENV: development

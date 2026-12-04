@@ -20,6 +20,15 @@
 # Settings: deploy/dev-server.env (domains, Redis password, frontend build values; copy
 # dev-server.env.example) and AI-receptionist-1/.env (every backend secret; copy its .env.example).
 # The values below that depend on the domains override the backend .env.
+#
+# CPU and memory (2026-12-04, an 8-CPU / 23 GB host with no swap): the voice workers get CPUs 4-7 to
+# themselves (VOICE_CPUSET) and everything else shares 0-3 (OTHER_CPUSET), so a build, the API, the jobs or
+# another project never take the CPU a live call needs. The worker tells LiveKit it has those 4 CPUs
+# (core/worker_identity.count_own_cpus), so it reports itself full when they are, not when all 8 are. Every
+# service but the voice worker has a memory cap, so one of them can't run the host out of memory; the voice
+# worker is uncapped (livekit kills a single runaway call process itself, LIVEKIT_JOB_MEMORY_LIMIT_MB). Other
+# projects on this host: ./deploy/dev-server.sh pin-others keeps their containers on 0-3 too. A smaller host:
+# set VOICE_CPUSET / OTHER_CPUSET in deploy/dev-server.env (4 CPUs: 2,3 and 0,1). Size from ./deploy/diag.sh.
 
 name: receptionist-dev
 
@@ -39,6 +48,16 @@ x-backend: &backend
     CORS_ORIGINS: https://${APP_DOMAIN},https://${ADMIN_DOMAIN:?set ADMIN_DOMAIN},https://${SITE_DOMAIN:?set SITE_DOMAIN}
     COOKIE_SECURE: "true"
     LEGAL_SITE_URL: https://${SITE_DOMAIN}       # legal documents: <site>/legal/<key>
+    MALLOC_ARENA_MAX: "2"                        # glibc keeps fewer per-thread memory pools: less RAM per process
+    # The server's LiveKit names, pinned here so an .env copied from the laptop (whose workers are *-dev) can't
+    # rename it: the phone dispatch rule and the dialer ask for these, and a laptop worker under the same name
+    # would be handed live calls (core/worker_identity.py; a *-dev name here stops the worker at start-up).
+    LIVEKIT_AGENT_NAME: ${SERVER_AGENT_NAME:-receptionist}
+    SALES_AGENT_NAME: ${SERVER_SALES_AGENT_NAME:-sales-caller}
+    WORKER_HOST: ${WORKER_HOST:-dev-server}      # on every call record: which machine took the call
+    # Spare call processes ready before a call arrives (cheap with agent/preload.py). Three, so back-to-back demos
+    # and a phone call at the same time never wait for one to start; the .env copied from the laptop says 1.
+    LIVEKIT_NUM_IDLE_PROCESSES: ${SPARE_CALL_PROCESSES:-3}
   restart: unless-stopped
   depends_on:
     redis: { condition: service_healthy }
@@ -57,6 +76,8 @@ services:
     build: { context: ../AI-receptionist-1, target: api }
     image: receptionist-dev-api
     stop_grace_period: 30s
+    cpuset: ${OTHER_CPUSET:-0-3}
+    mem_limit: ${API_MEM:-1536m}
     networks:
       default:
         aliases: [api-a, api-b]       # deploy/Caddyfile balances over two replicas; here both are this one
@@ -68,6 +89,7 @@ services:
     # Longer than LIVEKIT_DRAIN_TIMEOUT (default 900 s), so a rebuild lets live calls finish.
     stop_grace_period: 16m
     cpu_shares: 4096                # a live call beats the API and jobs for CPU (see docker-compose.prod.yml)
+    cpuset: ${VOICE_CPUSET:-4-7}    # its own CPUs: nothing else of ours runs there
     ulimits:
       nofile: { soft: 65536, hard: 65536 }
 
@@ -77,6 +99,8 @@ services:
     image: receptionist-dev-worker
     command: ["python", "-m", "agent.sales_worker", "start"]
     cpu_shares: 4096
+    cpuset: ${VOICE_CPUSET:-4-7}
+    mem_limit: ${SALES_WORKER_MEM:-4g}
     stop_grace_period: 12m
     profiles: ["dialer"]
     depends_on:
@@ -89,6 +113,8 @@ services:
     image: receptionist-dev-jobs
     stop_grace_period: 60s
     cpus: "1.0"
+    cpuset: ${OTHER_CPUSET:-0-3}
+    mem_limit: ${JOBS_MEM:-1536m}
 
   dashboard:
     build:
@@ -96,6 +122,8 @@ services:
       dockerfile: dashboard/Dockerfile
       args: *frontend-args
     image: receptionist-dev-dashboard
+    cpuset: ${OTHER_CPUSET:-0-3}
+    mem_limit: 128m
     environment:
       CSP_CONNECT_SRC: https://${API_DOMAIN} ${CSP_EXTRA_CONNECT_SRC:-}
     cpus: "0.5"
@@ -108,6 +136,8 @@ services:
       dockerfile: platform-dashboard/Dockerfile
       args: *frontend-args
     image: receptionist-dev-platform-dashboard
+    cpuset: ${OTHER_CPUSET:-0-3}
+    mem_limit: 128m
     environment:
       CSP_CONNECT_SRC: https://${API_DOMAIN} ${LIVEKIT_WSS_URL:-} ${CSP_EXTRA_CONNECT_SRC:-}
     cpus: "0.5"
@@ -128,6 +158,8 @@ services:
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
         VITE_WEB_DEMO: ${VITE_WEB_DEMO:-true}
     image: receptionist-dev-landing
+    cpuset: ${OTHER_CPUSET:-0-3}
+    mem_limit: 128m
     environment:
       API_ORIGIN: https://${API_DOMAIN}
       LIVEKIT_CSP: wss://*.livekit.cloud https://*.livekit.cloud ${LIVEKIT_WSS_URL:-}
@@ -148,6 +180,8 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on: [api, dashboard, platform-dashboard, landing]
+    cpuset: ${OTHER_CPUSET:-0-3}
+    mem_limit: 128m
     restart: unless-stopped
     logging: *logging
 
@@ -157,6 +191,8 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     command: ["sh", "-c", "exec redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction --requirepass \"$${REDIS_PASSWORD}\""]
     volumes: [redis_data:/data]
+    cpuset: ${OTHER_CPUSET:-0-3}
+    mem_limit: 640m                 # maxmemory 512mb plus Redis's own overhead
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]

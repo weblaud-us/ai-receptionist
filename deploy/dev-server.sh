@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Dev server: build this clone and run it (deploy/docker-compose.dev-server.yml).
 #
-#   ./deploy/dev-server.sh                 git pull, build, start everything, show status
+#   ./deploy/dev-server.sh                 git pull, rebuild what changed (one image at a time, once no call
+#                                          is live), start everything, show status
+#   ./deploy/dev-server.sh up --all        the same, but rebuild every image
 #   ./deploy/dev-server.sh up --profile dialer   the same, plus the outbound sales dialer
+#   ./deploy/dev-server.sh pin-others [cpus]     keep other projects' containers on CPUs 0-3 (the voice
+#                                          worker's 4-7 stay free for calls); undone when they're recreated
 #   ./deploy/dev-server.sh logs [service]  follow logs (all services, or one: api, worker, jobs…)
 #   ./deploy/dev-server.sh ps              status
 #   ./deploy/dev-server.sh restart [svc]   restart without rebuilding
@@ -59,6 +63,54 @@ demo_status() {
 files=(-f deploy/docker-compose.dev-server.yml)
 [ -n "$EDGE_NETWORK" ] && files+=(-f deploy/docker-compose.dev-server.edge.yml)
 compose() { docker compose --env-file "$ENV_FILE" "${files[@]}" "$@"; }
+
+# ── Deploys that don't disturb calls ────────────────────────────────────────
+# A deploy used to build every image at once on this 4-CPU host (three website builds of ~1 GB each in
+# parallel) while calls were live, and the voice stuttered. Now: only the images whose files changed since the
+# last deploy (deploy/.deployed-commit), one at a time, after the live calls have ended (up to 10 minutes).
+DEPLOYED_FILE=deploy/.deployed-commit
+BACKEND_SERVICES=(api worker jobs)
+FRONTEND_SERVICES=(dashboard platform-dashboard landing)
+
+changed_services() {   # changed_services <from-commit> <to-commit>: services whose image depends on what changed
+  local diff
+  diff="$(git diff --name-only "$1" "$2")" || return 1
+  {
+    grep -q '^AI-receptionist-1/' <<<"$diff" && printf '%s\n' "${BACKEND_SERVICES[@]}"
+    grep -qE '^(package\.json|package-lock\.json)$' <<<"$diff" && printf '%s\n' "${FRONTEND_SERVICES[@]}"
+    grep -q '^packages/shared/' <<<"$diff" && printf '%s\n' dashboard platform-dashboard
+    grep -q '^dashboard/' <<<"$diff" && echo dashboard
+    grep -q '^platform-dashboard/' <<<"$diff" && echo platform-dashboard
+    grep -q '^landing-page/' <<<"$diff" && echo landing
+    true
+  } | awk '!seen[$0]++'
+}
+
+wait_for_calls() {     # a build takes the CPU a call needs: let live calls finish first (at most 10 minutes)
+  if compose ps --status running --services 2>/dev/null | grep -qx api; then
+    compose exec -T api python -m scripts.live_calls --wait 600 \
+      || echo "==> calls still live after 10 minutes: building anyway" >&2
+  fi
+}
+
+build_args=()
+BUILD_CPUSET="$(setting BUILD_CPUSET)"
+if [ -n "$BUILD_CPUSET" ]; then       # optional: a builder limited to BUILD_CPUSET / BUILD_MEMORY
+  if ! docker buildx inspect laudline-lowprio >/dev/null 2>&1; then
+    BUILD_MEMORY="$(setting BUILD_MEMORY)"
+    docker buildx create --name laudline-lowprio --driver docker-container \
+      --driver-opt "cpuset-cpus=$BUILD_CPUSET" --driver-opt "memory=${BUILD_MEMORY:-6g}" >/dev/null
+  fi
+  build_args=(--builder laudline-lowprio)
+fi
+
+build_services() {     # build_services svc...: one image at a time (peak memory of one build, not six)
+  local svc
+  for svc in "$@"; do
+    echo "==> building $svc"
+    compose build "${build_args[@]}" "$svc"
+  done
+}
 
 # ── Site file for the host's nginx ──────────────────────────────────────────
 # Upstreams are variables resolved through Docker's DNS per request, so the host's nginx still
@@ -134,17 +186,55 @@ cmd="${1:-up}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up)
+    profiles=(); all=false
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --all) all=true; shift ;;
+        --profile) [ -n "${2:-}" ] || { echo "--profile needs a name" >&2; exit 1; }; profiles+=(--profile "$2"); shift 2 ;;
+        *) echo "Unknown option for up: $1" >&2; exit 1 ;;
+      esac
+    done
     if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
       echo "==> git pull"
       git pull --ff-only
     fi
-    echo "==> build and start"
+    head="$(git rev-parse HEAD 2>/dev/null || true)"
+    deployed="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
     demo_status
-    profiles=()
-    if [ "${1:-}" = "--profile" ] && [ -n "${2:-}" ]; then profiles=(--profile "$2"); fi
-    compose ${profiles[@]+"${profiles[@]}"} up -d --build --remove-orphans
+    if $all || [ -z "$deployed" ] || [ -z "$head" ] || ! git cat-file -e "${deployed}^{commit}" 2>/dev/null; then
+      to_build=("${BACKEND_SERVICES[@]}" "${FRONTEND_SERVICES[@]}")
+      echo "==> rebuilding every image"
+    else
+      mapfile -t to_build < <(changed_services "$deployed" "$head")
+      echo "==> changed since ${deployed:0:7}: ${to_build[*]:-nothing to rebuild}"
+    fi
+    if [ ${#to_build[@]} -gt 0 ]; then
+      wait_for_calls
+      build_services "${to_build[@]}"
+    fi
+    echo "==> start"
+    # Recreates only what changed (a new image or new settings). A replaced voice worker drains first: live
+    # calls finish (stop_grace_period) before it stops.
+    compose ${profiles[@]+"${profiles[@]}"} up -d --no-build --remove-orphans
+    [ -n "$head" ] && echo "$head" > "$DEPLOYED_FILE"
+    # Greetings rendered before the first caller needs them (and the landing demo's instant opening ready).
+    echo "==> warming greetings"
+    compose exec -T worker python -m scripts.warm_greetings \
+      || echo "==> greetings not warmed (the first call after a change renders its own)" >&2
     docker image prune -f >/dev/null || true
+    # Build cache older than a week: the package caches (uv, npm) in use are kept, so the next build stays fast.
+    docker builder prune -f --filter until=168h >/dev/null 2>&1 || true
     compose ps
+    ;;
+  pin-others)
+    cpus="${1:-$(setting OTHER_CPUSET)}"; cpus="${cpus:-0-3}"
+    ours="$(compose ps -q 2>/dev/null)"
+    for id in $(docker ps -q); do
+      grep -q "$id" <<<"$ours" && continue
+      docker update --cpuset-cpus "$cpus" "$id" >/dev/null \
+        && echo "pinned $(docker inspect -f '{{.Name}}' "$id" | sed 's#^/##') to CPUs $cpus"
+    done
+    echo "Done. A container that is recreated loses the pin: run this again after the other project deploys."
     ;;
   edge-setup)
     need_edge

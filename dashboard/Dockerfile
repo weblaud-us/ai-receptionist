@@ -18,7 +18,8 @@ WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY dashboard/package.json dashboard/
-RUN npm ci -w dashboard --include-workspace-root
+# npm's download cache is a build cache mount: a package-lock.json change fetches only what changed.
+RUN --mount=type=cache,target=/root/.npm npm ci -w dashboard --include-workspace-root
 COPY packages/shared packages/shared
 COPY dashboard dashboard
 ARG VITE_API_URL

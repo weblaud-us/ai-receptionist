@@ -10,3 +10,8 @@ __pycache__
 .ruff_cache
 temp_audio
 *.log
+
+# Not needed to run (2026-12-04): dev scratch files (66 MB) and the test suite stay out of every image.
+# CI runs the tests outside the images; docker-compose mounts the code for its dev and test containers.
+scratch
+tests

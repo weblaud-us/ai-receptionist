@@ -6,7 +6,8 @@
 #   docker build --target dev    -t receptionist-dev .      # + test/lint tools, for docker-compose
 #
 # All three production targets share the `runtime` layers, so they build once and differ only in
-# CMD and HEALTHCHECK. They run as a non-root user and read every setting from the environment.
+# CMD and HEALTHCHECK. Packages are installed in a `build` stage; `runtime` copies only the virtualenv.
+# They run as a non-root user and read every setting from the environment.
 # Local stack: ../docker-compose.yml. Production stack: ../deploy/docker-compose.prod.yml.
 
 FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS base
@@ -21,17 +22,28 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 
 FROM base AS dev
-RUN uv sync --frozen --no-install-project
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-install-project
 COPY . .
 CMD ["python", "-m", "agent.worker", "dev"]
 
-FROM base AS runtime
-RUN uv sync --frozen --no-dev --no-install-project
+# Production packages, installed here so the images that ship carry no installer (uv) and no build cache.
+FROM base AS build
+# The uv cache is a build cache mount: a uv.lock change downloads only the packages that changed.
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 # Model files the LiveKit plugins need (VAD, turn detector) are fetched at build time, so a
 # container never downloads anything before it can take its first call.
 RUN python -m livekit.agents download-files
+
+# What api, jobs and worker run: the same base image, the virtualenv from `build`, the code compiled ahead.
+FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS runtime
+ENV PATH=/opt/venv/bin:$PATH     PYTHONUNBUFFERED=1
+WORKDIR /app
+RUN useradd --system --uid 10001 --create-home app
+COPY --from=build /opt/venv /opt/venv
 COPY . .
-RUN useradd --system --uid 10001 --create-home app && mkdir -p temp_audio && chown -R app temp_audio
+# Compiled once here: the app user can't write /app, so without this every API, jobs and call process would
+# compile the whole app in memory again each time it starts.
+RUN python -m compileall -q -j 0 /app && mkdir -p temp_audio && chown -R app temp_audio
 USER app
 # Set by CI (--build-arg GIT_SHA=…): tags Sentry releases.
 ARG GIT_SHA=""

@@ -29,6 +29,8 @@ x-logging: &logging
 
 x-backend: &backend
   env_file: ${ENV_FILE:?set ENV_FILE}
+  environment:
+    MALLOC_ARENA_MAX: "2"          # glibc keeps fewer per-thread memory pools: less RAM per Python process
   labels:
     com.receptionist.region: ${DEPLOYMENT_REGION:-global}
     com.receptionist.environment: ${DEPLOY_ENV}

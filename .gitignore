@@ -33,3 +33,6 @@ desktop.ini
 
 # Dev server settings (deploy/dev-server.env.example is the template)
 deploy/dev-server.env
+
+# deploy/dev-server.sh: the commit the running images were built from
+deploy/.deployed-commit
