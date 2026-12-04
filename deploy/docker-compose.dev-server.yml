@@ -55,6 +55,9 @@ x-backend: &backend
     LIVEKIT_AGENT_NAME: ${SERVER_AGENT_NAME:-receptionist}
     SALES_AGENT_NAME: ${SERVER_SALES_AGENT_NAME:-sales-caller}
     WORKER_HOST: ${WORKER_HOST:-dev-server}      # on every call record: which machine took the call
+    # The worker's health endpoint, where the image's HEALTHCHECK looks. Pinned: the laptop's .env says 0 (any free
+    # port), and an .env copied from it made the worker "unhealthy" while it was taking calls fine.
+    LIVEKIT_WORKER_PORT: "8081"
     # Spare call processes ready before a call arrives (cheap with agent/preload.py). Three, so back-to-back demos
     # and a phone call at the same time never wait for one to start; the .env copied from the laptop says 1.
     LIVEKIT_NUM_IDLE_PROCESSES: ${SPARE_CALL_PROCESSES:-3}
