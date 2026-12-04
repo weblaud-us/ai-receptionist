@@ -37,8 +37,9 @@ case "${1:-run}" in
   run)
     ensure_dir
     FILE="laudline-$(date -u +%Y-%m-%d-%H%M).gz"
-    docker run --rm -e URI -e DB -v "$BACKUP_DIR":/backup "$MONGO_IMAGE" \
-      sh -c "mongodump --uri \"\$URI\" --db \"\$DB\" --gzip --archive=/backup/$FILE --quiet"
+    # As this user (not the container's root), so the archive is ours to chmod and rotate; private from the start.
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e URI -e DB -v "$BACKUP_DIR":/backup "$MONGO_IMAGE" \
+      sh -c "umask 077 && mongodump --uri \"\$URI\" --db \"\$DB\" --gzip --archive=/backup/$FILE --quiet"
     [ -s "$BACKUP_DIR/$FILE" ] || { echo "Backup is empty: $BACKUP_DIR/$FILE" >&2; exit 1; }
     chmod 600 "$BACKUP_DIR/$FILE"
     # keep the newest KEEP archives
