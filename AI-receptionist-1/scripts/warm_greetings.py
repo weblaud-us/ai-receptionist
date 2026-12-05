@@ -66,13 +66,19 @@ async def main() -> None:
     if not ids:
         print("No practices to warm (no demo practices set up; use --all for every practice).")
         return
-    for tenant_id in ids:
-        try:
-            profile = await resolve_profile(tenant_id=tenant_id)
-            print(await warm(profile) if profile else f"{tenant_id}: not active, skipped")
-        except Exception as e:                         # one practice's voice failing mustn't stop the others
-            logger.warning("Warming %s failed", tenant_id, exc_info=True)
-            print(f"{tenant_id}: failed ({type(e).__name__})")
+    # Outside a call, LiveKit's Cartesia and Deepgram voices have no web session unless one is opened here: without
+    # it every greeting and clip in those voices failed ("http session outside of a job context"). Speechify brings
+    # its own, which is why the demo practices warmed fine.
+    from livekit.agents.utils import http_context
+
+    async with http_context.open():
+        for tenant_id in ids:
+            try:
+                profile = await resolve_profile(tenant_id=tenant_id)
+                print(await warm(profile) if profile else f"{tenant_id}: not active, skipped")
+            except Exception as e:                     # one practice's voice failing mustn't stop the others
+                logger.warning("Warming %s failed", tenant_id, exc_info=True)
+                print(f"{tenant_id}: failed ({type(e).__name__})")
 
 
 if __name__ == "__main__":
