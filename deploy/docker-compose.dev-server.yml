@@ -38,7 +38,7 @@ x-logging: &logging
 
 x-backend: &backend
   env_file: ../AI-receptionist-1/.env
-  environment:
+  environment: &backend-env
     APP_ENV: staging
     REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in deploy/dev-server.env}
     REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -87,6 +87,12 @@ services:
 
   worker:
     <<: *backend
+    environment:
+      <<: *backend-env
+      # Freeze hunt (2026-12-04, A/B with deploy/diag.sh): glibc's memory pools for the voice worker's threads. 2 (the
+      # other services' value) saves memory but makes every audio and network thread share two pools; 64 is glibc's
+      # own default for 8 CPUs. Set WORKER_MALLOC_ARENA_MAX in deploy/dev-server.env.
+      MALLOC_ARENA_MAX: ${WORKER_MALLOC_ARENA_MAX:-2}
     build: { context: ../AI-receptionist-1, target: worker }
     image: receptionist-dev-worker
     # Longer than LIVEKIT_DRAIN_TIMEOUT (default 900 s), so a rebuild lets live calls finish.

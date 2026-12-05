@@ -223,6 +223,23 @@ Run `diag.sh` once while idle and once during a "Talk to Ava" call. A small swap
 net (`sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon
 /swapfile`, add it to `/etc/fstab`, and `sudo sysctl vm.swappiness=10`).
 
+**Audio freezes (A/B test, 2026-12-04).** Each call record now says how often Ava's audio froze and why
+(`audio_stall_kinds`: the whole process stopped, the audio thread was kept off the CPU, garbage collection,
+busy code), the host's signals at each freeze (CPU stolen by the provider, CPUs busy, time the audio thread
+waited for a CPU, pages read back from disk) and, on "Talk to Ava", what the visitor's browser played
+(`listener_audio`: invented and stretched audio). `latency_report --demo` prints all of it. To find which
+server setting causes the freezes, make 4 demo calls per setting (talk ~2 minutes, long sentences, 5
+questions), running `./deploy/diag.sh` during one of them:
+
+1. **A**, as now.
+2. **B**: `WORKER_MALLOC_ARENA_MAX=64` in `deploy/dev-server.env`, then `./deploy/dev-server.sh up`.
+3. **C**: B, plus `./deploy/dev-server.sh pin-others` (other projects off the voice worker's CPUs; `diag.sh`
+   lists which containers may still use them).
+
+Keep the setting with the fewest freezes and the least invented or stretched audio. If the freezes come
+with a high "stolen" share in every setting, the hosting provider is taking the CPUs: no setting here
+fixes that.
+
 **Database.** `./deploy/move-db.sh` moves the database to another cluster (it asks for the new
 connection string, stops the backend for a few minutes, copies and checks every collection, then
 switches `MONGODB_URI`). Only LaudLine's database moves; the old cluster also holds other projects'
