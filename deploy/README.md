@@ -291,3 +291,39 @@ and container, the host folder it includes `*.conf` from, and its certbot volume
 the proxy's own sites keep working. The upstreams are resolved per request, so that nginx also
 still reloads while this stack is down. `./deploy/dev-server.sh edge-remove` takes our site out.
 The certificate lives in the proxy's certbot volume, so its existing renewal renews ours too.
+
+## Voice worker on its own VM (no Docker)
+
+[ec2-worker.sh](ec2-worker.sh) runs only the voice worker on a small Linux VM (sized for an EC2 t2.medium:
+2 vCPUs, 4 GB RAM), as a systemd service. The dev server keeps the API, jobs, Redis and the websites. Use it
+when the dev server's host pauses its CPUs ([jitter-check.py](jitter-check.py) shows how often): the voice
+breaks up there whatever the code does.
+
+**The VM.** Ubuntu 24.04 or Amazon Linux 2023, in **eu-central-1 (Frankfurt)**, next to Atlas and the dev
+server. Inbound: SSH only (the worker only makes outbound connections). Give it an Elastic IP and allow
+that IP in Atlas → Network Access. A **t2** earns CPU credits for 20 % of each vCPU; a call uses more, and
+with *standard* credits the instance drops to 20 % when they run out, which would break every call. Set
+**T2/T3 Unlimited** (EC2 → instance → Actions → Instance settings → Change credit specification), or use a
+t3.medium, which is Unlimited by default. Watch `CPUCreditBalance` and `CPUSurplusCreditsCharged` in
+CloudWatch.
+
+```bash
+git clone https://github.com/weblaud-us/ai-receptionist.git receptionist && cd receptionist
+sudo ./deploy/ec2-worker.sh setup          # git, uv (+ Python 3.12), 2 GB swap, the laudline-worker service
+./deploy/ec2-worker.sh check               # wake-up lateness: healthy = p99 < 2 ms, worst < 10 ms
+cp deploy/ec2-worker.env.example deploy/ec2-worker.env    # API domains, worker names, sizes for 2 vCPU / 4 GB
+scp <dev server>:receptionist/AI-receptionist-1/.env AI-receptionist-1/.env   # the server's, not a laptop's
+./deploy/ec2-worker.sh up                  # packages, start, health check, greetings, status
+```
+
+Then turn the dev server's own worker off, or LiveKit splits calls between the two machines: on the dev
+server set `SERVER_VOICE_WORKER=off` in `deploy/dev-server.env` and run `./deploy/dev-server.sh`. It then
+runs no worker and renders the landing demo's greeting in the API container. To go back, set it on again
+there first, then `./deploy/ec2-worker.sh stop` on the VM. (The outbound dialer still runs on the dev server.)
+
+Updates: `./deploy/ec2-worker.sh up` (git pull, waits up to 10 minutes for live calls to end, ~30 s off
+calls while it restarts). `status`, `logs`, `restart`, `stop`; a stop drains live calls first.
+
+What the VM lacks without the dev server's Redis: the per-practice "max calls at once" limit isn't applied,
+missed-call recovery messages go out at once instead of after the delay, and the greeting cache is the
+VM's own (`up` fills it). Calls themselves work the same.

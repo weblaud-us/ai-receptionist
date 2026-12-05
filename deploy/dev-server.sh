@@ -215,11 +215,19 @@ case "$cmd" in
     echo "==> start"
     # Recreates only what changed (a new image or new settings). A replaced voice worker drains first: live
     # calls finish (stop_grace_period) before it stops.
-    compose ${profiles[@]+"${profiles[@]}"} up -d --no-build --remove-orphans
+    # SERVER_VOICE_WORKER=off: calls are taken by a worker on another machine (deploy/ec2-worker.sh), so this
+    # server runs none; two workers under one name would split the calls between the machines.
+    scale=(); greeter=worker
+    if [ "$(setting SERVER_VOICE_WORKER)" = "off" ]; then
+      scale=(--scale worker=0); greeter=api
+      echo "==> voice worker OFF on this server (SERVER_VOICE_WORKER=off): calls go to the other machine"
+    fi
+    compose ${profiles[@]+"${profiles[@]}"} up -d --no-build --remove-orphans ${scale[@]+"${scale[@]}"}
     [ -n "$head" ] && echo "$head" > "$DEPLOYED_FILE"
-    # Greetings rendered before the first caller needs them (and the landing demo's instant opening ready).
+    # Greetings rendered before the first caller needs them (and the landing demo's instant opening ready: the
+    # API serves it from Redis, so with the worker elsewhere the API container renders it).
     echo "==> warming greetings"
-    compose exec -T worker python -m scripts.warm_greetings \
+    compose exec -T "$greeter" python -m scripts.warm_greetings \
       || echo "==> greetings not warmed (the first call after a change renders its own)" >&2
     docker image prune -f >/dev/null || true
     # Build cache older than a week: the package caches (uv, npm) in use are kept, so the next build stays fast.
