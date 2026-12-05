@@ -312,13 +312,18 @@ class Settings(BaseSettings):
     VOICE_USER_AWAY_TIMEOUT:    float = Field(default=12.0)  # seconds of silence before "are you there?"
     VOICE_NOISE_CANCELLATION:   bool  = Field(default=True)  # BVCTelephony on SIP calls only (LiveKit Cloud)
     # What the caller hears while the agent works out a reply (agent/humanize.py):
-    #   voice    = a short "hmm" / "okay" in the agent's own voice, only when a reply is slow (default)
+    #   voice    = the agent's own voice when a reply is slow (default): a "hmm" / "okay", then a short line
     #   keyboard = LiveKit's typing loop on every reply (the old behaviour)
     #   off      = silence
     # The old true / false still work: true means voice, false means off.
     VOICE_THINKING_SOUND:       Literal["voice", "keyboard", "off"] = Field(default="voice")
     VOICE_PAUSE_FILLER_AFTER_S: float = Field(default=0.8, ge=0.3, le=3.0)  # a reply this slow gets a "hmm"
-    # A soft "mm-hmm" while the caller talks, at the moments LiveKit's turn model predicts a listener would.
+    # Still nothing after this long: "One moment." / "Let me see." / "Just a sec.", then "Sorry, bear with me."
+    # (owner, 2026-12-04: no long dead silence). 0 = that step off.
+    VOICE_HOLD_LINE_AFTER_S:    float = Field(default=3.0, ge=0, le=15.0)
+    VOICE_SORRY_AFTER_S:        float = Field(default=7.0, ge=0, le=30.0)
+    # A soft "mm-hmm" / "yeah" in the caller's pauses while they're still talking: from Deepgram Flux's end-of-turn
+    # confidence on Flux calls, from LiveKit's turn model otherwise (agent/humanize.py).
     # browser = browser and test calls only; all = phone calls too (switch on after listening to a few).
     VOICE_BACKCHANNELS:         Literal["off", "browser", "all"] = Field(default="browser")
     # Cartesia sonic-3 only: calm and sympathetic after the caller mentions pain or worry, and pace matched to

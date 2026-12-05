@@ -16,7 +16,9 @@ keys live on DIFFERENT messages, so a turn row joins the caller's message with t
 
 A "turn" is the caller's utterance plus the first agent reply to it. Its latency is that first
 reply's e2e_latency; it counts as a tool turn if any tool ran before the next caller utterance.
-Rows are stored on the call document; scripts/latency_report.py aggregates them.
+Each row also gets `timeline_ms` (agent/turnclock.py): when the model was asked, its first word, the
+voice's first audio, playback, and the pauses and freezes in between, in ms from the moment the caller
+stopped speaking. Rows are stored on the call document; scripts/latency_report.py aggregates them.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ import math
 import time
 from typing import Any, Iterable, Optional
 
+from agent import turnclock
 from agent.state import CallState
 
 logger = logging.getLogger(__name__)
@@ -82,12 +85,15 @@ class TurnTracker:
         self._tool_before_reply = False
         self._current: Optional[dict[str, Any]] = None
         self._user_metrics: dict[str, float] = {}
+        self._origin: Optional[float] = None        # when the caller stopped speaking (time.monotonic)
 
     def on_user_message(self, metrics: Optional[dict[str, Any]] = None) -> None:
         self._awaiting_reply = True
         self._tool_before_reply = False
         self._current = None
         self._user_metrics = _numbers(metrics or {}, USER_METRIC_KEYS)
+        # The turn was decided now; the caller stopped speaking end_of_turn_delay before that.
+        self._origin = time.monotonic() - self._user_metrics.get("end_of_turn_delay", 0.0)
 
     def on_assistant_message(self, metrics: dict[str, Any], interrupted: bool = False) -> None:
         if not self._awaiting_reply:
@@ -99,6 +105,11 @@ class TurnTracker:
         row.update(joined)
         latency = turn_latency(joined)
         row["latency_s"] = round(latency, 3) if latency is not None else None
+        clock = turnclock.current()
+        if clock is not None:
+            timeline = clock.snapshot(self._origin)
+            if timeline:
+                row["timeline_ms"] = timeline
         self.state.turns.append(row)
         self._current = row
 
@@ -138,8 +149,13 @@ def attach_telemetry(session: Any, state: CallState) -> TurnTracker:
 
     @session.on("agent_state_changed")
     def _on_agent_state(ev: Any) -> None:
-        if getattr(ev, "new_state", None) == "speaking":
+        new_state = getattr(ev, "new_state", None)
+        if new_state == "speaking":
             tracker.on_agent_speaking()
+        elif new_state == "listening":           # the reply is over: the next marks belong to the next turn
+            clock = turnclock.current()
+            if clock is not None:
+                clock.end_reply()
 
     @session.on("agent_false_interruption")
     def _on_false_interruption(ev: Any) -> None:

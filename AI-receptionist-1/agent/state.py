@@ -67,10 +67,24 @@ class CallState:
     audio_stalls: int = 0
     audio_stall_max_ms: int = 0
     audio_stalls_starved: int = 0
-    # Where each stall happened (up to 10): seconds into the call, ms, CPU, GC, import, code line.
+    # Where each stall happened (up to 10): seconds into the call, ms, kind, CPU, GC, import, code line, host signals.
     audio_stall_details: list[dict[str, Any]] = field(default_factory=list)
+    # Stalls by kind: process_stopped / thread_off_cpu / gc / import / busy_code (agent/health.py stall_kind).
+    audio_stall_kinds: dict[str, int] = field(default_factory=dict)
+    # The host over the whole call (agent/hostwatch.py): steal, CPU busy, CPU/disk/memory pressure, throttling.
+    host_signals: Optional[dict[str, Any]] = None
+    # The agent's voice paused for a sound from the caller: {"count", "replayed_ms", "lost_ms", ...} (agent/health.py).
+    audio_pauses: Optional[dict[str, int]] = None
+    # What the caller's browser actually played (landing demo, landing-page live-demo.ts): concealed / stretched
+    # audio, packet loss, the worst 2-s window (agent/listener_stats.py).
+    listener_audio: Optional[dict[str, Any]] = None
     # The agent stopped for what turned out not to be the caller (echo, a cough, "mm-hmm"), then went on.
     false_interruptions: int = 0
+    # The booking/change/cancel waiting for the caller's yes: tool name → (fingerprint of its details, the caller turn
+    # it was read back in) (agent/confirm_first.py).
+    confirm_pending: dict[str, tuple[str, int]] = field(default_factory=dict)
+    # When a slow tool's own "one sec…" line was last said (time.monotonic), for the waiting sounds (agent/humanize.py).
+    filler_said_at: Optional[float] = None
     # The language the call is in now: "" = the practice's own; otherwise the code it switched to (core/languages.py).
     language: str = ""
     languages: list[str] = field(default_factory=list)     # every language used, in order (call document)

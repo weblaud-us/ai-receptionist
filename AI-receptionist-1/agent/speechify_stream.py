@@ -24,6 +24,8 @@ from livekit.plugins import speechify
 from livekit.plugins.speechify import tts as speechify_tts
 from speechify.types.speech_stream_event import SpeechStreamEvent_SpeechChunk, SpeechStreamEvent_SpeechError
 
+from agent import turnclock
+
 MAX_IN_FLIGHT = 2
 _DONE = object()
 
@@ -85,6 +87,7 @@ class PipelinedSynthesizeStream(speechify_tts.SynthesizeStream):
                 if not text:
                     continue
                 events: asyncio.Queue = asyncio.Queue()
+                turnclock.mark("sentence")           # the turn's timeline: the first sentence went to the voice
                 fetches.append(asyncio.create_task(
                     _fetch(self._tts._client, text, self._opts, self._conn_options, events, in_flight)))
                 await sentences.put(events)
@@ -100,6 +103,7 @@ class PipelinedSynthesizeStream(speechify_tts.SynthesizeStream):
                         raise item
                     kind, payload = item
                     if kind == "audio":
+                        turnclock.mark("audio")      # the voice's first audio (only the first counts)
                         output_emitter.push(payload)
                         pushed += len(payload)
                         continue

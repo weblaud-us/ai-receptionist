@@ -15,7 +15,7 @@ from typing import Any, Optional
 from livekit.agents import RunContext, function_tool
 from livekit.agents.llm import RawFunctionTool, Tool, Toolset
 
-from agent import activity, fillers
+from agent import activity, confirm_first, fillers
 from agent.profile import VoiceProfile
 from core.tools.registry import run_tool, schemas_for
 
@@ -38,12 +38,28 @@ def _succeeded(result: str) -> bool:
         return False
 
 
+def _history(context: Any) -> Optional[list[tuple[str, str]]]:
+    """The conversation so far as (role, text), oldest first: the caller's message that led to this tool call is in
+    it (LiveKit adds it before any tool runs). None if the session doesn't have one."""
+    try:
+        items = context.session.history.items
+    except Exception:                                  # noqa: BLE001
+        return None
+    return [(item.role, item.text_content or "") for item in items
+            if getattr(item, "type", "") == "message" and getattr(item, "role", "") in ("user", "assistant")]
+
+
 def _make_tool(schema: dict[str, Any]) -> RawFunctionTool:
     name = schema["name"]
 
     async def handler(raw_arguments: dict[str, object], context: RunContext) -> str:
         state = context.userdata
         args = dict(raw_arguments)
+        # Book, change or cancel only after the caller's yes to a read-back (agent/confirm_first.py). Instant:
+        # no diary, no "one sec…" filler, nothing on the activity panel.
+        held = confirm_first.check(state, name, args, _history(context))
+        if held is not None:
+            return json.dumps(held, default=str)
         # Browser calls only: "what the assistant is doing" for the page (agent/activity.py).
         feed = activity.for_state(state)
         step = await feed.started(name, args)

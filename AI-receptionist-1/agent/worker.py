@@ -50,17 +50,19 @@ from livekit.agents import (  # noqa: E402
 from livekit.agents.worker import ServerEnvOption  # noqa: E402
 from livekit.plugins import silero  # noqa: E402
 
-from agent import humanize, voice_health  # noqa: E402
+from agent import humanize, listener_stats, turnclock, voice_health  # noqa: E402
 from agent import forkserver, language_spot  # noqa: E402
 from agent.db import ensure_db, prewarm_db  # noqa: E402
-from agent.health import attach_provider_health, attach_stall_counter, install_output_buffer  # noqa: E402
+from agent.health import (  # noqa: E402
+    attach_provider_health, attach_stall_counter, install_freeze_hook, install_output_buffer,
+)
 from agent.persistence import CallRecorder, load_contact, record_contact_call  # noqa: E402
 from agent.profile import VoiceProfile, resolve_profile, unassigned_profile  # noqa: E402
 from agent.receptionist import (  # noqa: E402
     BusyLineAgent, CallTimeLimit, DtmfWatcher, ReceptionistAgent, ServiceUnavailableAgent, SilenceWatcher,
     UnassignedNumberAgent, hang_up,
 )
-from agent.session_factory import build_session, endpointing, noise_filter, ssl_context  # noqa: E402
+from agent.session_factory import audio_input, build_session, endpointing, noise_filter, ssl_context  # noqa: E402
 from agent.state import CallState  # noqa: E402
 from agent.telemetry import attach_telemetry  # noqa: E402
 from agent.turn_tuning import attach_turn_tuning  # noqa: E402
@@ -85,6 +87,8 @@ def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = silero.VAD.load()
     _preload_call_modules()
     install_output_buffer(settings.VOICE_OUTPUT_BUFFER_MS)
+    install_freeze_hook()                     # every loop freeze reaches the call's stall counter
+    humanize.install_flux_hook()              # Flux's end-of-turn confidence, for the "mm-hmm"
     ssl_context()                             # the LLM clients' TLS setup: ~0.4 s of CPU, not on a call
     prewarm_db()                              # open the database connection now, not while a caller waits
     # Everything loaded so far lives for the whole process: keep it out of the garbage collector's full
@@ -376,7 +380,10 @@ async def _run_receptionist(ctx: JobContext, state: CallState, profile: VoicePro
     await voice_health.load()                 # a voice out of credits is skipped: one voice per call
     session = build_session(ctx.proc.userdata, state)  # providers pre-warm when the agent starts
 
+    turnclock.install()                       # where each reply's time goes (agent/turnclock.py)
     attach_telemetry(session, state)
+    if state.channel == "browser":            # what the caller's browser actually played (landing demo)
+        listener_stats.attach(ctx.room, state)
     # Longer pauses while digits are read out; afterwards the window of the language the call is in now.
     attach_turn_tuning(session, lambda: endpointing(profile, state.language or None))
     attach_provider_health(session, state)
@@ -406,10 +413,11 @@ async def _run_receptionist(ctx: JobContext, state: CallState, profile: VoicePro
         stop_counting_stalls()
         await concurrency.release(profile.business_id, state.call_id)
         await recorder.finish(reason)
+        turnclock.uninstall()
     ctx.add_shutdown_callback(_on_shutdown)
 
     room_options = room_io.RoomOptions(
-        audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter(state.channel)),
+        audio_input=audio_input(state.channel),   # noise filter; browser calls skip LiveKit's gain control
         delete_room_on_close=True,            # caller hangs up → room (and job) closes
     )
     if identity:

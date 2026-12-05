@@ -148,6 +148,8 @@ EDITABLE: Dict[str, Spec] = {
         ("VOICE_NOISE_CANCELLATION", "Background-voice cancellation"),
         ("VOICE_THINKING_SOUND", "While the agent thinks", "voice = a short \"hmm\"; keyboard = typing; off."),
         ("VOICE_PAUSE_FILLER_AFTER_S", "A reply this slow gets a \"hmm\" (s)"),
+        ("VOICE_HOLD_LINE_AFTER_S", "Still waiting: \"One moment\" after (s)", "0 = off."),
+        ("VOICE_SORRY_AFTER_S", "Still waiting: \"Sorry, bear with me\" after (s)", "0 = off."),
         ("VOICE_BACKCHANNELS", "\"Mm-hmm\" while the caller talks"),
         ("VOICE_EXPRESSIVE", "Expressive voice (Cartesia sonic-3)"),
         ("VOICE_AMBIENT_SOUND", "Office ambience"),

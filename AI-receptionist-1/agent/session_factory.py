@@ -36,7 +36,7 @@ from livekit.plugins import cartesia, deepgram, elevenlabs
 from livekit.plugins.speechify import tts as speechify_tts
 from livekit.plugins import openai as lk_openai
 
-from agent import voice_health
+from agent import turnclock, voice_health
 from agent.llm_race import HedgedFallbackAdapter
 from agent.speechify_stream import PipelinedSpeechifyTTS
 from core.languages import is_english
@@ -404,6 +404,23 @@ def anthropic_client() -> Any:
     return _anthropic_client
 
 
+def _mark_thinking(stream: Any) -> Any:
+    """The turn's timeline (agent/turnclock.py) notes when Claude starts thinking: with thinking on, the caller
+    hears nothing until it ends. Wraps the stream's own event parser; the stream is otherwise untouched."""
+    parse = getattr(stream, "_parse_event", None)
+    if parse is None:
+        return stream
+
+    def _parse_event(event: Any) -> Any:
+        if getattr(event, "type", "") == "content_block_start" and \
+                getattr(getattr(event, "content_block", None), "type", "") in ("thinking", "redacted_thinking"):
+            turnclock.mark("think")
+        return parse(event)
+
+    stream._parse_event = _parse_event
+    return stream
+
+
 def _claude_llm(model: str) -> Optional[Any]:
     if not settings.ANTHROPIC_API_KEY:
         return None
@@ -424,7 +441,7 @@ def _claude_llm(model: str) -> Optional[Any]:
                 extra.setdefault("output_config", {"effort": CLAUDE_VOICE_EFFORT})
             if thinking_off_for(model):
                 extra.setdefault("thinking", THINKING_OFF)
-            return super().chat(extra_kwargs=extra, **kwargs)
+            return _mark_thinking(super().chat(extra_kwargs=extra, **kwargs))
 
     # No temperature: Claude Haiku 5.5 and later reject any value but the default (400).
     return VoiceClaude(
@@ -543,11 +560,24 @@ def noise_filter(channel: str, *, echo_guard: bool = False) -> Any:
     return noise_cancellation.BVCTelephony() if channel == "phone" else noise_cancellation.BVC()
 
 
+def audio_input(channel: str, *, echo_guard: bool = False) -> Any:
+    """The caller's audio into the call: noise filtering (noise_filter) and gain control. Browser calls skip
+    LiveKit's own gain control: the browser already applies it, and it was one more blocking native call on the
+    call's event loop every 50 ms (two 4 Dec freezes were caught inside it). Phone calls keep LiveKit's default
+    (off whenever the noise filter is on)."""
+    from livekit.agents import room_io
+
+    noise = noise_filter(channel, echo_guard=echo_guard)
+    if channel == "browser":
+        return room_io.AudioInputOptions(noise_cancellation=noise, auto_gain_control=False)
+    return room_io.AudioInputOptions(noise_cancellation=noise)
+
+
 def turn_detection(language: Optional[str] = None) -> Any:
     """Flux (English) decides the end of a turn itself ("stt"): it hears how a sentence ends, so a caller who
     pauses mid-question ("So… um…") isn't cut off. Otherwise LiveKit's multilingual turn model, which falls
-    back to pause timing for a language it doesn't know. (LiveKit's "mm-hmm" moments come from that model,
-    so backchannels only happen on calls that use it.)"""
+    back to pause timing for a language it doesn't know. LiveKit's turn model doesn't run on Flux calls, so the
+    "mm-hmm" moments there come from Flux's own end-of-turn confidence (agent/humanize.py, FluxSignal)."""
     if uses_flux(language):
         return "stt"
     # Explicit version: left unset, `start` on our own hosts silently uses the smaller local model.

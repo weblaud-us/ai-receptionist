@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import random
+import time
 from typing import Any, AsyncIterator, Callable, Dict, Optional, Tuple
 
 DELAY_S = 0.7          # past this, silence starts to feel like a dropped line
@@ -103,7 +104,13 @@ def source_for(name: str, state: Any) -> Optional[Callable[[int], Optional[str]]
             pass
 
     def source(step: int) -> Optional[str]:
-        return pick(name, used) if speaks_english(state) else None
+        phrase = pick(name, used) if speaks_english(state) else None
+        if phrase is not None:
+            try:              # the waiting sounds (agent/humanize.py) leave a pause after this line
+                state.filler_said_at = time.monotonic()
+            except AttributeError:
+                pass
+        return phrase
 
     return source
 

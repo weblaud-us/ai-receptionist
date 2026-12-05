@@ -112,6 +112,10 @@ def call_document(state: CallState, *, final: bool) -> dict[str, Any]:
         "audio_stall_max_ms": state.audio_stall_max_ms,
         "audio_stalls_starved": state.audio_stalls_starved,
         "audio_stall_details": state.audio_stall_details,   # where the loop was stuck (agent/health.py)
+        "audio_stall_kinds": state.audio_stall_kinds,       # process_stopped / thread_off_cpu / gc / import / busy_code
+        "host_signals": state.host_signals,                 # steal, CPU busy, pressure over the call (agent/hostwatch.py)
+        "audio_pauses": state.audio_pauses,                 # pauses for a caller's sound, words replayed after
+        "listener_audio": state.listener_audio,             # what the caller's browser played (concealed, stretched)
         "false_interruptions": state.false_interruptions,   # echo / noise paused the agent, then it went on
         "languages": state.languages or [state.speaking_language],   # ["en", "bn"]: the call switched to Bengali
         "language_spotted": state.language_spotted,          # heard without being asked (agent/language_spot.py)

@@ -32,6 +32,8 @@ from livekit.agents.llm.fallback_adapter import (
 from livekit.agents.types import NOT_GIVEN, APIConnectOptions, NotGivenOr
 from livekit.agents.utils import aio
 
+from agent import turnclock
+
 logger = logging.getLogger(__name__)
 
 _END = object()          # an attempt's queue ends with this, whether it finished, failed or was cancelled
@@ -111,6 +113,7 @@ class HedgedLLMStream(FallbackLLMStream):
         started: list[_Attempt] = []
         reported: set[int] = set()
         winner: Optional[_Attempt] = None
+        turnclock.mark("llm")                           # the turn's timeline: the model was asked (agent/turnclock.py)
         try:
             started.append(_Attempt(self, waiting.pop(0)))
             while winner is None:
@@ -141,6 +144,8 @@ class HedgedLLMStream(FallbackLLMStream):
                         continue
                 await _wait_any(running, None if wake is None else max(0.0, wake - loop.time()))
 
+            turnclock.mark("word", model=getattr(winner.llm, "model", None) or winner.llm.label,
+                           hedged=len(started) > 1)
             for a in started:
                 if a is not winner and not a.finished:
                     await a.cancel()                    # the slower model: not a failure, just not needed

@@ -1,18 +1,26 @@
 """
-Human sounds (plan 2026-11-29, §2): what a caller hears while the agent works out a reply, instead of
-LiveKit's keyboard loop, and the "mm-hmm" a person makes while the other one talks.
+Human sounds (plan 2026-11-29, §2; ladder and Flux backchannels 2026-12-04): what a caller hears while the agent
+works out a reply, instead of LiveKit's keyboard loop or dead air, and the "mm-hmm" a person makes while the other
+one talks.
 
     humanizer = await humanize.start(room, session, state)      # after session.start(); never raises
 
-- **PauseFiller.** When a reply is slow (VOICE_PAUSE_FILLER_AFTER_S), one short "hmm" / "okay" in the
-  agent's own voice. At most once a turn and never two turns in a row, not while a tool runs (the tool's
-  own "one sec…" line covers that, agent/fillers.py), and faded out the moment the reply starts.
-- **Backchannels** (VOICE_BACKCHANNELS). A soft "mm-hmm" in the pauses of a caller who is still talking,
-  at the moments LiveKit's turn model predicts a listener would make one. livekit-agents 1.8.6 computes
-  these "backchannel opportunities" but leaves its hook a no-op
-  (`AgentActivity.on_agent_backchannel_opportunity`, "TODO: consume the backchannel opportunity
-  internally"); `install_backchannel_hook()` fills it in. A test pins the hook, so an upgrade that drops
-  it fails loudly instead of quietly going silent.
+- **Waiting sounds (PauseFiller).** A ladder while a reply is slow, in the agent's own voice:
+    VOICE_PAUSE_FILLER_AFTER_S (0.8 s)  "Hmm." / "Mm." / "Okay." / "Right.", on every slow turn, but none if one
+                                        played in the last PAUSE_MIN_GAP_S
+    VOICE_HOLD_LINE_AFTER_S (3 s)       "One moment." / "Let me see." / "Just a sec."
+    VOICE_SORRY_AFTER_S (7 s)           "Sorry, bear with me."
+  Each step at most once a turn, never the same clip twice in a row, faded out the moment the reply starts. While a
+  tool runs, its own "one sec…" line (agent/fillers.py) covers the start; the later steps follow once that line has
+  been followed by TOOL_QUIET_S of silence.
+- **Backchannels** (VOICE_BACKCHANNELS). A soft "mm-hmm" in the pauses of a caller who is still talking.
+  - English calls use Deepgram Flux, which decides the end of a turn itself, so LiveKit's turn model (the old
+    source of these moments) doesn't run there. FluxSignal keeps Flux's newest end-of-turn confidence
+    (install_flux_hook patches the Flux stream): when the caller pauses (voice activity stops) and Flux is still
+    confident they haven't finished, that's the moment.
+  - Other calls: livekit-agents 1.8.6 computes "backchannel opportunities" from its turn model but leaves the hook a
+    no-op (`AgentActivity.on_agent_backchannel_opportunity`); install_backchannel_hook() fills it in.
+  Tests pin both hooks, so an upgrade that drops one fails loudly instead of quietly going silent.
 
 Every sound is a short clip rendered once per voice with the call's main TTS (never a fallback voice) and
 kept in the greeting cache (memory, disk, Redis): trimmed of silence, faded, and converted to the
@@ -24,12 +32,15 @@ simply not played.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
 import logging
 import math
 import random
 import re
 import time
 import weakref
+from types import SimpleNamespace
 from typing import Any, Callable, Optional, Sequence
 
 from agent import greeting
@@ -41,19 +52,32 @@ logger = logging.getLogger(__name__)
 BACKGROUND_RATE = 48_000           # BackgroundAudioPlayer mixes 48 kHz mono and doesn't resample
 
 THINKING: tuple[str, ...] = ("Hmm.", "Mm.", "Okay.", "Right.")
+HOLD: tuple[str, ...] = ("One moment.", "Let me see.", "Just a sec.")        # ~3 s into a slow reply
+SORRY: tuple[str, ...] = ("Sorry, bear with me.",)                           # ~7 s: still nothing
 BACKCHANNEL_SAFE: tuple[str, ...] = ("Mm-hmm.", "Mhm.", "Uh-huh.")    # can't be mistaken for an answer
-BACKCHANNEL_OPEN: tuple[str, ...] = ("Yeah.", "Right.", "Okay.")      # only when they're clearly still going
-ALL_CLIPS: tuple[str, ...] = tuple(dict.fromkeys(THINKING + BACKCHANNEL_SAFE + BACKCHANNEL_OPEN))
+BACKCHANNEL_OPEN: tuple[str, ...] = ("Yeah.", "Right.", "Okay.", "Aha.")   # only when they're clearly still going
+ALL_CLIPS: tuple[str, ...] = tuple(dict.fromkeys(THINKING + HOLD + SORRY + BACKCHANNEL_SAFE + BACKCHANNEL_OPEN))
 
 SILENCE_THRESHOLD = 500            # int16 peak (about -36 dBFS): quieter than this is the clip's silence
 PAD_MS = 25
 FADE_MS = 20
 MAX_CLIP_MS = 900                  # a "hmm" longer than this isn't a hmm
+MAX_LINE_MS = 2200                 # "Sorry, bear with me." and the other short lines
 
 PAUSE_VOLUME = 0.9
+LINE_VOLUME = 1.0                  # the short lines are Ava speaking: as loud as her voice
 BACKCHANNEL_VOLUME = 0.6           # quieter than the agent's voice: a listener, not a speaker
 STOP_FADE_S = 0.08
 CLIP_QUIET_WAIT_S = 20.0           # render a missing clip anyway after waiting this long for a quiet moment
+
+PAUSE_MIN_GAP_S = 6.0              # no "hmm" if one played less than this ago: a person doesn't hum every turn
+TOOL_QUIET_S = 4.0                 # a slow tool's own line, then this much silence, before "One moment."
+FLUX_CHECK_DELAY_S = 0.2           # the caller paused: read Flux's newest end-of-turn confidence this much later
+FLUX_FRESH_S = 2.0                 # a Flux confidence older than this says nothing about this pause
+
+
+def max_clip_ms(text: str) -> int:
+    return MAX_LINE_MS if text in HOLD or text in SORRY else MAX_CLIP_MS
 
 BACKCHANNEL_MIN_TALK_S = 2.5       # they've been talking at least this long in this turn
 BACKCHANNEL_GAP_S = 8.0            # at most one every 8 s: more sounds like impatience
@@ -86,10 +110,10 @@ def _resample_int16(samples: Any, src: int, dst: int) -> Any:
     return np.clip(np.round(out), -32768, 32767).astype(np.int16)
 
 
-def trim_clip(pcm: bytes, sample_rate: int, channels: int) -> tuple[bytes, int, int]:
+def trim_clip(pcm: bytes, sample_rate: int, channels: int, max_ms: int = MAX_CLIP_MS) -> tuple[bytes, int, int]:
     """A TTS rendering of "Mm-hmm." as a clip: mono, leading and trailing silence cut (with a little
-    padding), at most MAX_CLIP_MS, 20 ms fades so it never clicks, at the background track's rate.
-    Empty when there's nothing audible in it."""
+    padding), at most `max_ms` (MAX_CLIP_MS; the short lines MAX_LINE_MS), 20 ms fades so it never clicks,
+    at the background track's rate. Empty when there's nothing audible in it."""
     import numpy as np
 
     if not pcm or sample_rate <= 0 or channels <= 0:
@@ -103,7 +127,7 @@ def trim_clip(pcm: bytes, sample_rate: int, channels: int) -> tuple[bytes, int, 
         return b"", BACKGROUND_RATE, 1
     pad = sample_rate * PAD_MS // 1000
     start, end = max(0, int(loud[0]) - pad), min(samples.size, int(loud[-1]) + pad + 1)
-    clip = samples[start:end][: sample_rate * MAX_CLIP_MS // 1000].copy()
+    clip = samples[start:end][: sample_rate * max_ms // 1000].copy()
     fade = min(clip.size // 2, sample_rate * FADE_MS // 1000)
     if fade > 0:
         ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
@@ -162,7 +186,8 @@ class ClipSet:
         for text, key in missing:
             try:
                 await self._wait_quiet()
-                await greeting.render(key, text, self._tts, post=trim_clip, label="Sound clip")
+                await greeting.render(key, text, self._tts, label="Sound clip",
+                                      post=functools.partial(trim_clip, max_ms=max_clip_ms(text)))
                 self._keep(text, greeting.load(key))
             except asyncio.CancelledError:
                 raise
@@ -197,60 +222,154 @@ def _stop(handle: Any) -> None:
         logger.debug("Stopping a clip failed", exc_info=True)
 
 
-# ── A "hmm" when the reply is slow ───────────────────────────────────────────
+# ── Sounds while the reply is slow ───────────────────────────────────────────
 
 class PauseFiller:
-    def __init__(self, session: Any, clips: ClipSet, state: Any, play: Play, *, after_s: float) -> None:
+    """The waiting ladder (see the module docstring). `fire(step)` is what each step's timer calls; a step whose time
+    comes while a tool's own line was said too recently is tried again once TOOL_QUIET_S has passed."""
+
+    def __init__(self, session: Any, clips: ClipSet, state: Any, play: Play, *, after_s: float,
+                 hold_after_s: float = 0.0, sorry_after_s: float = 0.0,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self._session, self._clips, self._state, self._play = session, clips, state, play
-        self._after_s = after_s
-        self._timer: Optional[asyncio.TimerHandle] = None
+        self._clock = clock
+        # (seconds into the wait, clips, the name it's counted under on the call). 0 s = that step is off.
+        self.steps: list[tuple[float, tuple[str, ...], str]] = [
+            (after_s, THINKING, "pause"), (hold_after_s, HOLD, "hold"), (sorry_after_s, SORRY, "sorry")]
+        self._timers: list[asyncio.TimerHandle] = []
         self._handle: Any = None
-        self._turn = 0                  # agent turns finished (each return to "listening")
-        self._fired_turn = -10
+        self._last_pause_at = -math.inf
+        self._done: set[str] = set()                 # steps played this turn
         session.on("agent_state_changed", self.on_state)
 
     def on_state(self, ev: Any) -> None:
         new = getattr(ev, "new_state", "")
         if new == "thinking":
-            if self._timer is None:
-                self._timer = asyncio.get_running_loop().call_later(self._after_s, self.fire)
+            if not self._timers:
+                loop = asyncio.get_running_loop()
+                self._timers = [loop.call_later(delay, self.fire, i)
+                                for i, (delay, _, _) in enumerate(self.steps) if delay > 0]
             return
         self._cancel()
         if new == "speaking":
             _stop(self._handle)
         elif new == "listening":
-            self._turn += 1
+            self._done.clear()                       # the reply is over: the next turn starts afresh
 
     def _cancel(self) -> None:
-        if self._timer is not None:
-            self._timer.cancel()
-            self._timer = None
+        for timer in self._timers:
+            timer.cancel()
+        self._timers = []
 
-    def fire(self) -> None:
-        self._timer = None
-        if getattr(self._session, "agent_state", "") != "thinking" or getattr(self._state, "tool_running", False):
+    def fire(self, step: int = 0) -> None:
+        if not 0 <= step < len(self.steps):
+            return
+        _, pool, kind = self.steps[step]
+        if getattr(self._session, "agent_state", "") != "thinking" or kind in self._done:
             return
         if getattr(self._state, "human_in_control", False):      # a person took the call over
             return
         if not speaks_english(self._state):           # the clips are English; the call switched language
             return
-        if self._turn - self._fired_turn < 2:         # once a turn, and never two turns in a row
+        now = self._clock()
+        if getattr(self._state, "tool_running", False):
+            if kind == "pause":                       # the tool's own "one sec…" line covers the start
+                return
+            said = getattr(self._state, "filler_said_at", None)
+            if isinstance(said, (int, float)) and now - said < TOOL_QUIET_S:
+                with contextlib.suppress(RuntimeError):     # too soon after that line: try again when it's time
+                    self._timers.append(asyncio.get_running_loop().call_later(
+                        TOOL_QUIET_S - (now - said), self.fire, step))
+                return
+        if kind == "pause" and now - self._last_pause_at < PAUSE_MIN_GAP_S:
             return
-        text = self._clips.pick(THINKING)
+        text = self._clips.pick(pool)
         if text is None:
             return
-        self._fired_turn = self._turn
-        self._handle = self._play(text, PAUSE_VOLUME)
-        _bump(self._state, "pause")
+        self._done.add(kind)
+        if kind == "pause":
+            self._last_pause_at = now
+        _stop(self._handle)                           # never two of our sounds at once
+        self._handle = self._play(text, PAUSE_VOLUME if kind == "pause" else LINE_VOLUME)
+        _bump(self._state, kind)
 
 
 # ── "Mm-hmm" while the caller talks ──────────────────────────────────────────
 
+class FluxSignal:
+    """Deepgram Flux's newest end-of-turn confidence on this call: how sure Flux is that the caller has finished
+    (0 = mid-sentence, 1 = done). Fed by the patched Flux stream (install_flux_hook); one call per process."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self.confidence: Optional[float] = None
+        self.event = ""
+        self.at: Optional[float] = None
+
+    def feed(self, data: dict[str, Any]) -> None:
+        if data.get("type") != "TurnInfo":
+            return
+        try:
+            self.confidence = float(data.get("end_of_turn_confidence") or 0.0)
+        except (TypeError, ValueError):
+            return
+        self.event = str(data.get("event") or "")
+        self.at = self._clock()
+
+    def fresh(self, max_age_s: float = FLUX_FRESH_S) -> Optional[float]:
+        """The confidence, if it's recent and the caller's turn is still open; else None."""
+        if self.confidence is None or self.at is None or self._clock() - self.at > max_age_s:
+            return None
+        if self.event in ("EndOfTurn", "EagerEndOfTurn"):
+            return None
+        return self.confidence
+
+
+def flux_reply_threshold() -> float:
+    """The end-of-turn confidence at which Flux starts a reply: the early ("eager") one when it's on."""
+    eager = float(settings.VOICE_FLUX_EAGER_EOT or 0)
+    return eager if eager > 0 else float(settings.VOICE_FLUX_EOT_THRESHOLD)
+
+
+_flux: Optional[FluxSignal] = None
+_flux_hook_installed = False
+
+
+def install_flux_hook() -> bool:
+    """Hand every Flux TurnInfo message to this call's FluxSignal (livekit-plugins-deepgram 1.8.6,
+    SpeechStreamv2._process_stream_event, which keeps the transcript but drops the confidence). Idempotent."""
+    global _flux_hook_installed
+    if _flux_hook_installed:
+        return True
+    try:
+        from livekit.plugins.deepgram import stt_v2
+
+        cls = stt_v2.SpeechStreamv2
+        original = cls._process_stream_event
+    except Exception:
+        logger.warning("Deepgram Flux's stream is unavailable: no mm-hmm on Flux calls", exc_info=True)
+        return False
+
+    def _process_stream_event(self: Any, data: dict) -> None:
+        signal = _flux
+        if signal is not None and isinstance(data, dict):
+            try:
+                signal.feed(data)
+            except Exception:                    # noqa: BLE001 — the transcript matters more than the mm-hmm
+                logger.debug("Flux signal skipped", exc_info=True)
+        return original(self, data)
+
+    cls._process_stream_event = _process_stream_event  # type: ignore[method-assign]
+    _flux_hook_installed = True
+    return True
+
+
 class Backchanneler:
     def __init__(self, session: Any, clips: ClipSet, state: Any, play: Play, *,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic, flux: Optional[FluxSignal] = None) -> None:
         self._session, self._clips, self._state, self._play = session, clips, state, play
         self._clock = clock
+        self._flux = flux
         self._talk_started: Optional[float] = None
         self._last = -math.inf
         self._handle: Any = None
@@ -258,9 +377,25 @@ class Backchanneler:
         session.on("agent_state_changed", self.on_agent_state)
 
     def on_user_state(self, ev: Any) -> None:
-        if (getattr(ev, "new_state", "") == "speaking" and self._talk_started is None
-                and getattr(self._session, "agent_state", "") == "listening"):
+        new = getattr(ev, "new_state", "")
+        listening = getattr(self._session, "agent_state", "") == "listening"
+        if new == "speaking" and self._talk_started is None and listening:
             self._talk_started = self._clock()
+        elif new == "listening" and listening and self._flux is not None and self._talk_started is not None:
+            # A pause in their talk (voice activity stopped). Flux's confidence a moment later says whether
+            # they're mid-thought or done.
+            with contextlib.suppress(RuntimeError):
+                asyncio.get_running_loop().call_later(FLUX_CHECK_DELAY_S, self.on_pause)
+
+    def on_pause(self) -> None:
+        """The caller paused while the agent listens: an "mm-hmm" if Flux is sure they haven't finished."""
+        if self._flux is None or getattr(self._session, "user_state", "") != "listening":
+            return
+        confidence = self._flux.fresh()
+        if confidence is None:
+            return
+        self.on_opportunity(SimpleNamespace(end_of_turn_probability=confidence,
+                                            end_of_turn_threshold=flux_reply_threshold(), language="en"))
 
     def on_agent_state(self, ev: Any) -> None:
         new = getattr(ev, "new_state", "")
@@ -406,6 +541,23 @@ def cartesia_engine(tts: Any) -> Optional[Any]:
 
 # ── Wiring ───────────────────────────────────────────────────────────────────
 
+def _start_backchannels(session: Any, clips: ClipSet, state: Any, play: Play) -> Optional[Backchanneler]:
+    """The "mm-hmm" for this call: from Flux's signal on a Flux call, from LiveKit's turn model otherwise."""
+    global _flux
+    from agent.session_factory import uses_flux
+
+    flux = None
+    if uses_flux(getattr(state, "language", "") or None) and install_flux_hook():
+        flux = _flux = FluxSignal()
+    hooked = install_backchannel_hook()
+    if flux is None and not hooked:
+        return None
+    backchanneler = Backchanneler(session, clips, state, play, flux=flux)
+    if hooked:
+        _listeners[session] = backchanneler.on_opportunity
+    return backchanneler
+
+
 class Humanizer:
     def __init__(self, player: Any, clips: ClipSet, pause: Optional[PauseFiller],
                  backchannels: Optional[Backchanneler]) -> None:
@@ -456,10 +608,11 @@ async def start(room: Any, session: Any, state: Any, *, ambience: bool = False) 
                 return player.play(AudioConfig(greeting.frames(entry), volume=volume, fade_out=STOP_FADE_S))
 
             if pause_on:
-                pause = PauseFiller(session, clips, state, play, after_s=settings.VOICE_PAUSE_FILLER_AFTER_S)
-            if backchannel_on and install_backchannel_hook():
-                backchanneler = Backchanneler(session, clips, state, play)
-                _listeners[session] = backchanneler.on_opportunity
+                pause = PauseFiller(session, clips, state, play, after_s=settings.VOICE_PAUSE_FILLER_AFTER_S,
+                                    hold_after_s=settings.VOICE_HOLD_LINE_AFTER_S,
+                                    sorry_after_s=settings.VOICE_SORRY_AFTER_S)
+            if backchannel_on:
+                backchanneler = _start_backchannels(session, clips, state, play)
         return Humanizer(player, clips, pause, backchanneler)
     except Exception:
         logger.warning("Background sounds unavailable for this call", exc_info=True)

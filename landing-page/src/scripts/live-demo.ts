@@ -29,8 +29,11 @@
  * - A microphone the browser hasn't been allowed yet is asked for before the demo session starts (mic.ts), so a
  *   blocked microphone never spends a session or sends Ava into an empty room. Already allowed, it opens alongside.
  * - The console shows how long each step took (`[talk] …`), for tests of the opening.
+ * - What the visitor actually heard (listener-stats.ts): invented or stretched audio, loss and jitter on Ava's voice,
+ *   sent to the agent every 15 s and at hang-up for the call record.
  */
 import type { LocalAudioTrack, RemoteTrack, Room } from 'livekit-client';
+import { ListenerStats } from './listener-stats';
 import { acquireMic, micMessage, stopTrack } from './mic';
 import { currentRegion } from './region';
 
@@ -203,6 +206,7 @@ export function initLiveDemo() {
   let greetingSource: AudioBufferSourceNode | null = null;
   let greetingPlaying = false;
   let agentJoined = false;
+  let listener: ListenerStats | null = null;
   let t0 = 0;
   const segments = new Map<string, HTMLLIElement>();
   const steps = new Map<string, HTMLLIElement>();
@@ -587,6 +591,8 @@ export function initLiveDemo() {
     audioBox.replaceChildren();
     agentAnalyser = micAnalyser = greetingAnalyser = null;
     segments.clear();
+    void listener?.stop(); // a call the agent ended: the room is gone, so the last 15-s summary is what counts
+    listener = null;
     stopTrack(mic);
     mic = null;
     room = null;
@@ -695,6 +701,10 @@ export function initLiveDemo() {
         audioBox.append(track.attach());
         // The meter follows the agent's voice, not its background-sound track.
         if (!agentAnalyser || publication.trackName === AGENT_VOICE_TRACK) agentAnalyser = analyser(track.mediaStreamTrack);
+        if (publication.trackName === AGENT_VOICE_TRACK && !listener) {
+          listener = new ListenerStats(r, track);
+          listener.start();
+        }
       });
       // Autoplay rules can block the agent's audio even after the tap (Safari, iOS, muted sites).
       r.on(RoomEvent.AudioPlaybackStatusChanged, () => {
@@ -796,7 +806,11 @@ export function initLiveDemo() {
     setState('ending');
     say('Ending the call…');
     stopGreeting();
-    void room.disconnect();
+    // The last summary of what the visitor heard goes out first, but never holds up the hang-up for long.
+    const r = room;
+    const sent = listener?.stop() ?? Promise.resolve();
+    listener = null;
+    void Promise.race([sent, new Promise((done) => window.setTimeout(done, 600))]).finally(() => void r.disconnect());
   };
 
   const unblockSound = () => {

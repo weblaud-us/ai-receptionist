@@ -42,6 +42,7 @@ MODULES: tuple[str, ...] = (
     "agent.session_factory", "agent.receptionist", "agent.greeting", "agent.humanize", "agent.language_spot",
     "agent.health", "agent.persistence", "agent.telemetry", "agent.turn_tuning", "agent.profile", "agent.tools",
     "agent.speech", "agent.voice_health", "agent.web_demo", "agent.db", "agent.confirm",
+    "agent.turnclock", "agent.hostwatch", "agent.listener_stats", "agent.confirm_first",
 )
 
 #: Never preloaded, whatever MODULES says (see the rules above). tests/test_shared_preload.py checks it.
@@ -63,13 +64,17 @@ def load(names: tuple[str, ...] = MODULES) -> list[str]:
 
 
 def _pure_setup() -> None:
-    """The process-wide setup prewarm did in every call process, done once here: a class patch and the cached TLS
-    context. Both are plain objects (no threads); prewarm calls them again, which is then instant."""
-    from agent.health import install_output_buffer
+    """The process-wide setup prewarm did in every call process, done once here: class patches (the voice output,
+    the loop monitor's freeze reports, Flux's end-of-turn confidence) and the cached TLS context. All plain objects
+    (no threads); prewarm calls them again, which is then instant."""
+    from agent.health import install_freeze_hook, install_output_buffer
+    from agent.humanize import install_flux_hook
     from agent.session_factory import ssl_context
     from config import settings
 
     install_output_buffer(settings.VOICE_OUTPUT_BUFFER_MS)
+    install_freeze_hook()
+    install_flux_hook()
     ssl_context()
 
 

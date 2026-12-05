@@ -194,10 +194,25 @@ def _calls(result, name: str) -> list[dict]:
     return out
 
 
+def _booked(result, name: str) -> bool:
+    """A `name` call in this turn actually booked. One answered `confirm_first` (agent/confirm_first.py: the details
+    still have to be read back) didn't."""
+    import json as _json
+
+    for e in result.events:
+        if e.type == "function_call_output" and getattr(e.item, "name", "") == name:
+            try:
+                if _json.loads(e.item.output or "{}").get("success"):
+                    return True
+            except (ValueError, AttributeError):
+                continue
+    return False
+
+
 async def test_reads_back_the_booking_and_books_only_after_a_yes(session, judge):
     first = await session.run(user_input=(
         f"I'd like to book a standard room from {_day(10)} to {_day(12)} for two adults. My name is Sara Ahmed."))
-    assert "create_booking" not in _tools(first), "booked before reading the details back"
+    assert not _booked(first, "create_booking"), "booked before reading the details back"
     await first.expect.contains_message(role="assistant").judge(
         judge, intent="Does not say the booking is confirmed yet. Either reads back the key details (dates, "
                       "room type or the guest's name) and asks the caller to confirm, or asks for a missing detail.")
