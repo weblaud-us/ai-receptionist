@@ -29,6 +29,7 @@
  * - A microphone the browser hasn't been allowed yet is asked for before the demo session starts (mic.ts), so a
  *   blocked microphone never spends a session or sends Ava into an empty room. Already allowed, it opens alongside.
  * - The console shows how long each step took (`[talk] …`), for tests of the opening.
+ * - Ava's audio is played with a 0.2 s buffer (AGENT_AUDIO_BUFFER_MS), so the server's short pauses aren't heard.
  * - What the visitor actually heard (listener-stats.ts): invented or stretched audio, loss and jitter on Ava's voice,
  *   sent to the agent every 15 s and at hang-up for the call record.
  */
@@ -56,6 +57,10 @@ const CREDENTIAL_MAX_AGE_MS = 50 * 60_000; // Google ID tokens last an hour
 const AGENT_JOIN_TIMEOUT_MS = 15_000; // the agent is normally in the room before the visitor
 const WARM_UP_WAIT_MS = 1_200; // a tap right after sign-in waits this long, at most, for the greeting
 const AGENT_VOICE_TRACK = 'roomio_audio'; // the agent's speech (its other audio track is background sound)
+// Audio the browser keeps in hand before playing Ava (2026-12-05). The server's virtual CPUs are paused by its host
+// for up to ~150 ms at a time; without this margin each pause is a gap the browser fills with invented, distorted
+// sound. Costs about this much extra delay before each reply. Browsers without the setting ignore it.
+const AGENT_AUDIO_BUFFER_MS = 200;
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 
 interface StartResponse {
@@ -452,6 +457,18 @@ export function initLiveDemo() {
   };
   roles.forEach((b) => b.setAttribute('aria-pressed', 'false'));
 
+  /** A larger jitter buffer for Ava's audio (AGENT_AUDIO_BUFFER_MS): short pauses on the server are smoothed over. */
+  const holdAudio = (track: RemoteTrack) => {
+    const receiver = track.receiver as { jitterBufferTarget?: number | null; playoutDelayHint?: number } | undefined;
+    if (!receiver) return;
+    try {
+      if (receiver.jitterBufferTarget !== undefined) receiver.jitterBufferTarget = AGENT_AUDIO_BUFFER_MS;
+      else if (receiver.playoutDelayHint !== undefined) receiver.playoutDelayHint = AGENT_AUDIO_BUFFER_MS / 1000; // older Chrome
+    } catch {
+      /* not supported: plays as before */
+    }
+  };
+
   // ── Audio level → orb ─────────────────────────────────────────────────
   const analyser = (track: MediaStreamTrack): AnalyserNode | null => {
     if (!audioCtx) return null;
@@ -699,6 +716,7 @@ export function initLiveDemo() {
       r.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, publication) => {
         if (track.kind !== Track.Kind.Audio) return;
         audioBox.append(track.attach());
+        holdAudio(track);
         // The meter follows the agent's voice, not its background-sound track.
         if (!agentAnalyser || publication.trackName === AGENT_VOICE_TRACK) agentAnalyser = analyser(track.mediaStreamTrack);
         if (publication.trackName === AGENT_VOICE_TRACK && !listener) {

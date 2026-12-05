@@ -48,18 +48,26 @@ class TurnClock:
         self._events: list[tuple[float, str, dict[str, Any]]] = []
         self._next_events: list[tuple[float, str, dict[str, Any]]] = []     # noted while stale: the next turn's
         self._attempts = 0
+        self._first_llm: Optional[float] = None
         self._frozen = False
         self._stale = False
+        self._taken = False
+        # A reply the next one started over before LiveKit recorded it (an interrupted reply is recorded late).
+        self._ended: Optional[tuple[dict[str, float], dict[str, Any], list, int, Optional[float]]] = None
 
     def _fresh(self) -> None:
         if self._stale:
-            self._marks.clear()
-            self._info.clear()
+            if not self._taken and self._marks:
+                self._ended = (dict(self._marks), dict(self._info), self._events, self._attempts, self._first_llm)
+            self._marks = {}
+            self._info = {}
             self._events = self._next_events
             self._next_events = []
             self._attempts = 0
+            self._first_llm = None
             self._frozen = False
             self._stale = False
+            self._taken = False
 
     def mark(self, step: str, **info: Any) -> None:
         if step not in STEPS:
@@ -78,6 +86,8 @@ class TurnClock:
                 self._info.pop(key, None)
             self._marks["llm"] = now
             self._attempts += 1
+            if self._first_llm is None:
+                self._first_llm = now    # a tool turn asks the model again after the tool: keep the first ask too
         elif step not in self._marks:
             self._marks[step] = now
             if step == "play":
@@ -97,18 +107,41 @@ class TurnClock:
         self._stale = True
 
     def snapshot(self, origin: Optional[float] = None) -> dict[str, Any]:
-        """The steps in ms from `origin` (when the caller stopped speaking; else the first step), then stale."""
-        base = origin if origin is not None else min(self._marks.values(), default=self._now())
-        out: dict[str, Any] = {step: int(round((self._marks[step] - base) * 1000))
-                               for step in STEPS if step in self._marks}
-        if self._attempts > 1:
-            out["llm_calls"] = self._attempts
-        out.update(self._info)
-        if self._events:
-            out["events"] = [{"t": int(round((at - base) * 1000)), "kind": kind, **data}
-                             for at, kind, data in self._events]
-        self._stale = True
+        """The recorded reply's steps in ms from `origin` (when the caller stopped speaking; else the first step).
+        A reply recorded after the next one had already started (interrupted) gets its own steps, not the next's."""
+        if self._ended is not None:
+            marks, info, events, attempts, first_llm = self._ended
+            self._ended = None
+        else:
+            marks, info, events, attempts, first_llm = (self._marks, self._info, self._events, self._attempts,
+                                                        self._first_llm)
+            self._taken = True
+            self._stale = True
+        base = origin if origin is not None else min(marks.values(), default=self._now())
+        out: dict[str, Any] = {step: int(round((marks[step] - base) * 1000)) for step in STEPS if step in marks}
+        if attempts > 1:
+            out["llm_calls"] = attempts
+            if first_llm is not None:
+                out["llm_first"] = int(round((first_llm - base) * 1000))
+        out.update(info)
+        if events:
+            out["events"] = [{"t": int(round((at - base) * 1000)), "kind": kind, **data} for at, kind, data in events]
         return out
+
+
+def rebase(timeline: dict[str, Any], e2e_s: Any) -> dict[str, Any]:
+    """Shift a timeline so playback starts at LiveKit's own e2e latency (caller stopped → agent audio): LiveKit
+    knows when the caller stopped better than we can estimate it."""
+    play = timeline.get("play")
+    if not isinstance(play, (int, float)) or not isinstance(e2e_s, (int, float)) or e2e_s < 0:
+        return timeline
+    shift = int(play - round(e2e_s * 1000))
+    if not shift or abs(shift) > 30_000:
+        return timeline
+    out = {k: (v - shift if k in STEPS or k == "llm_first" else v) for k, v in timeline.items()}
+    if "events" in out:
+        out["events"] = [{**ev, "t": ev["t"] - shift} for ev in out["events"]]
+    return out
 
 
 _clock: Optional[TurnClock] = None
@@ -150,6 +183,7 @@ def note(kind: str, **data: Any) -> None:
 
 # For reports (scripts/latency_report.py): what each gap between two steps means to a person.
 STEP_LABELS = {
+    "llm_first": "turn decided, model asked",
     "llm": "turn decided, model asked",
     "think": "model thinking",
     "word": "model's first word",
@@ -162,10 +196,11 @@ STEP_LABELS = {
 
 def biggest_step(timeline: dict[str, Any]) -> Optional[tuple[str, int]]:
     """The slowest step of a turn's timeline: (step, ms it took after the step before it). The first step is
-    measured from the moment the caller stopped speaking (0)."""
+    measured from the moment the caller stopped speaking (0). In a tool turn the first ask is "llm_first" and
+    "llm" is the ask after the tool."""
     previous = 0
     worst: Optional[tuple[str, int]] = None
-    for step in STEPS:
+    for step in ("llm_first", *STEPS):
         at = timeline.get(step)
         if not isinstance(at, (int, float)):
             continue

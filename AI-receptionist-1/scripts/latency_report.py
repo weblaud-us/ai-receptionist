@@ -99,7 +99,8 @@ def describe_host(host: Optional[dict[str, Any]]) -> str:
         return "not measured"
     parts = [f"{label} {_pct(host.get(key))}" for key, label in (
         ("steal_pct", "stolen"), ("cpu_busy_pct", "CPUs busy"), ("cpu_pressure_pct", "waiting for CPU"),
-        ("io_pressure_pct", "waiting for disk"), ("memory_pressure_pct", "waiting for memory"))
+        ("io_pressure_pct", "waiting for disk"), ("memory_pressure_pct", "waiting for memory"),
+        ("container_cpu_pressure_pct", "worker waiting for CPU"))
         if host.get(key) is not None]
     if host.get("throttled_ms"):
         parts.append(f"throttled {host['throttled_ms']} ms")
@@ -113,7 +114,7 @@ def describe_host(host: Optional[dict[str, Any]]) -> str:
 def describe_turn(turn: dict[str, Any]) -> str:
     """A slow reply: its steps in ms from the moment the caller stopped, and the slowest one."""
     tl = turn.get("timeline_ms") or {}
-    steps = " ".join(f"{k} {tl[k]}" for k in STEPS if k in tl)
+    steps = " ".join(f"{k} {tl[k]}" for k in ("llm_first", *STEPS) if k in tl)
     worst = biggest_step(tl)
     extra = []
     if tl.get("model"):
@@ -122,7 +123,10 @@ def describe_turn(turn: dict[str, Any]) -> str:
         extra.append(f"{tl['llm_calls']} model calls")
     for ev in tl.get("events") or []:
         extra.append(f"{ev.get('kind')} at {ev.get('t')} ms" + (f" ({ev['ms']} ms)" if ev.get("ms") else ""))
-    slowest = f"; slowest: {STEP_LABELS.get(worst[0], worst[0])} {worst[1]} ms" if worst else ""
+    label = STEP_LABELS.get(worst[0], worst[0]) if worst else ""
+    if worst and worst[0] == "llm" and "llm_first" in tl:
+        label = "tools, then the model asked again"
+    slowest = f"; slowest: {label} {worst[1]} ms" if worst else ""
     return f"turn {turn.get('turn')} {turn.get('latency_s')} s: {steps or 'no timeline'}{slowest}" + (
         f" [{'; '.join(extra)}]" if extra else "")
 

@@ -97,6 +97,9 @@ class TurnTracker:
 
     def on_assistant_message(self, metrics: dict[str, Any], interrupted: bool = False) -> None:
         if not self._awaiting_reply:
+            clock = turnclock.current()
+            if clock is not None:
+                clock.snapshot()       # its steps aren't a turn's; read them so the next turn doesn't get them
             return  # the greeting, or a second message in the same turn (e.g. after a tool)
         self._awaiting_reply = False
         row: dict[str, Any] = {"turn": len(self.state.turns) + 1, "tool_turn": self._tool_before_reply,
@@ -107,7 +110,7 @@ class TurnTracker:
         row["latency_s"] = round(latency, 3) if latency is not None else None
         clock = turnclock.current()
         if clock is not None:
-            timeline = clock.snapshot(self._origin)
+            timeline = turnclock.rebase(clock.snapshot(self._origin), joined.get("e2e_latency"))
             if timeline:
                 row["timeline_ms"] = timeline
         self.state.turns.append(row)

@@ -90,10 +90,13 @@ def attach(room: Any, state: Any) -> None:
             if len(text) > MAX_BYTES:
                 return
             summary = clean(json.loads(text), epoch)
-        except Exception:                      # noqa: BLE001 — a malformed summary is skipped, never fatal
-            logger.debug("Listener stats skipped", exc_info=True)
+        except Exception as e:                 # noqa: BLE001 — a malformed summary is skipped, never fatal
+            logger.warning("Call %s: listener stats skipped (%s)", getattr(state, "call_id", "?"), type(e).__name__)
             return
         if summary:
+            if getattr(state, "listener_audio", None) is None:      # once a call: proof the summaries arrive
+                logger.info("Call %s: the caller's browser reports invented %s %%, stretched %s %%",
+                            getattr(state, "call_id", "?"), summary.get("concealed_pct"), summary.get("stretched_pct"))
             state.listener_audio = summary
 
     def _on_stream(reader: Any, participant_identity: str) -> None:

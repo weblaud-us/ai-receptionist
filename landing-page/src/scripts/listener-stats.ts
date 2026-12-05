@@ -61,6 +61,7 @@ export class ListenerStats {
   private windows: Window[] = [];
   private worst: Window | null = null;
   private stopped = false;
+  private sent = false;
 
   constructor(
     private readonly room: Room,
@@ -145,8 +146,11 @@ export class ListenerStats {
     if (final) console.info('[talk] listener audio', summary);
     try {
       await this.room.localParticipant.sendText(JSON.stringify(summary), { topic: LISTENER_STATS_TOPIC });
-    } catch {
-      /* the room is closing: the last summary sent is what the call keeps */
+      if (!this.sent) console.info('[talk] listener audio sent to Ava', summary);
+      this.sent = true;
+    } catch (e) {
+      // The room is closing (the last summary sent is what the call keeps), or sending isn't working: say so.
+      if (!final) console.warn('[talk] listener audio not sent', e);
     }
   }
 }
